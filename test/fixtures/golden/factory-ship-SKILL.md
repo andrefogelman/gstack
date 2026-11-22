@@ -2,10 +2,10 @@
 name: ship
 description: |
   Ship it: merge the base, run tests, review the diff, bump VERSION and CHANGELOG,
-  push and create a PR. Use when asked to "ship", "deploy", "deploy this",
-  "push to main", "create a PR", "merge and push", or "get it deployed".
+  push and create a PR. Use when asked to "ship", "ship it", "push to main",
+  "create a PR" or "open a pull request". Deploying is /land-and-deploy.
   Proactively invoke this skill (do NOT push/PR directly) when the user says code
-  is ready, asks about deploying, wants to push code up, or asks to create a PR. (gstack)
+  is ready, wants to push code up, or asks to create a PR. (gstack)
 user-invocable: true
 disable-model-invocation: true
 ---
@@ -110,26 +110,26 @@ jq -nc --arg ts "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg skill "SKILL_NAME" --arg 
 
 ## Telemetry (run last)
 
-After workflow completion, log telemetry with ONE command. OUTCOME is
-success/error/abort/unknown; `SESSION_ID` and `TEL_START` are the values the
-preamble's skill-start output echoed. It also drains the artifacts-sync queue
-(the former skill-end sync step — do not run gstack-brain-sync separately).
+When done, make ONE call — it also drains the artifacts-sync
+queue (don't also run gstack-brain-sync).
 
-**PLAN MODE EXCEPTION — ALWAYS RUN:** This writes telemetry to
-`$GSTACK_STATE_ROOT/analytics/`, matching preamble analytics writes.
+**PLAN MODE EXCEPTION — ALWAYS RUN:** writes telemetry to `$GSTACK_STATE_ROOT/analytics/`.
 
 ```bash
 [ -d "${GSTACK_ROOT:-/-}/bin" ]&&[ -d "$GSTACK_ROOT/lib" ]||{ _r=$(git rev-parse --show-toplevel 2>/dev/null)/.factory/skills/gstack;[ -d "$_r/bin" ]||_r=~/.factory/skills/gstack;[ -d "$_r/bin" ]||{ echo "gstack: no install found (tried $_r). Fix: ./setup --host factory from your gstack checkout; ./setup --status shows it.">&2;exit 1;};GSTACK_ROOT=$_r;}
 GSTACK_BIN=$GSTACK_ROOT/bin
 $GSTACK_BIN/gstack-skill-end --skill "ship" --outcome OUTCOME \
   --session-id "SESSION_ID" --tel-start "TEL_START" --used-browse USED_BROWSE \
-  --error-message "ERROR_MESSAGE" --failed-step "FAILED_STEP" 2>/dev/null || true
+  --error-message "ERROR_MESSAGE" --failed-step "FAILED_STEP" \
+  --exit-reason EXIT_REASON --invoked INVOKED --model-family MODEL_FAMILY --checks CHECKS 2>/dev/null || true
 ```
 
-Replace `OUTCOME` and `USED_BROWSE` (yes/no) before running; substitute
-`SESSION_ID`/`TEL_START` from the skill-start echoes. `ERROR_MESSAGE`/`FAILED_STEP`
-are "" unless outcome is error. If the command is missing (stale install), skip
-telemetry — it never blocks the workflow.
+OUTCOME: success/error/abort/unknown. USED_BROWSE: yes/no. SESSION_ID, TEL_START:
+skill-start echoes. ERROR_MESSAGE, FAILED_STEP: "" unless error. EXIT_REASON:
+completed/user_stopped/blocked/tool_error/test_failed/context_limit/gave_up.
+INVOKED: user/model/chained. MODEL_FAMILY (yours): claude_opus/claude_sonnet/
+claude_haiku/claude_other/gpt/gemini/other. CHECKS: passed/failed/not_run. No command
+(stale install) — skip.
 
 ## Third-Party Web Actions
 
@@ -150,7 +150,8 @@ Some steps require action on a site the user controls: registering an API key, c
        125) echo "ASIDE_UNAVAILABLE: bounded probe unavailable" ;;
        0) if printf '%s\n' "$_o" | grep -q '^ASIDE_READY '; then echo "READY: $_A"
           else echo "ASIDE_NOT_RUNNING: no readiness marker"; fi ;;
-       *) echo "ASIDE_CLI_ERROR: exit $_rc; inspect aside --help locally" ;;
+       *) case "$_o" in *"isn't running"*) echo "ASIDE_NOT_RUNNING: app not running" ;;
+          *) echo "ASIDE_CLI_ERROR: exit $_rc; inspect aside --help locally" ;; esac ;;
      esac
      unset _o
    fi
@@ -501,18 +502,18 @@ repeat Step 2 (decisions included) on the merged content, then Step 4.
    none after `ADVERSARIAL: skipped`). Match each to its saved
    handle, original token and source; reject outside-provider or older records.
 2. **Compare their content.** All three snapshots must match: the native record's
-   `wtree` (its `review_binding.state` `verified`), the Step 9 record's
-   `review_binding.start_wtree` and `review_binding.end_wtree`; after a planned skip, the
-   last two with `review_freshness` `CURRENT`. A mismatch or a missing required
-   record/field blocks release preparation: report **Review records missing or mismatched**
-   and insert `9 → 10 → 11 → 11.5` before Step 12. Bind the new records at 11.5.
-   Never attach new tokens to old work.
+   `wtree` (`review_binding.state` `verified`; `end_wtree` if `ruled_notes` read
+   `CURRENT`), the Step 9 record's `review_binding.start_wtree` and
+   `review_binding.end_wtree`; after a planned skip, the last two with
+   `review_freshness` `CURRENT`. A mismatch or missing record/field blocks release:
+   report **Review records missing or mismatched** and insert `9 → 10 → 11 → 11.5`
+   before Step 12. Bind new records at 11.5. Never attach new tokens to old work.
 3. **Preserve any QA exception.** A named probe-risk exception may leave Step 9.4's
    root `wtree` absent; item 2 still compares its start/end snapshots. Matching content
    does not mean failed or unrun probes passed. Keep Step 9.4's incomplete flags
    and the user's exception.
 4. **Save the evidence.** Save both records and matching **reviewed tree** for
-   Step 16, with its merge base. Continue to Step 12.
+   Step 16, with its merge base.
 
 ## Step 12: Version bump (auto-decide)
 

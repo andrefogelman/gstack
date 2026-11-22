@@ -55,6 +55,8 @@ by a daily pass; nothing is retried into green.
   so CI pings wake the lane that can act on them, never the Captain.
 - **The controller never commits to a lane's branch**, and a lane never pushes to another
   lane's. One committer per shared tree.
+- **Work with another agent system** (a second coding agent, an agent on its own machine)
+  follows [working-across-agent-systems.md](../../docs/working-across-agent-systems.md).
 
 ## Drive layout
 
@@ -63,8 +65,8 @@ surface. Keep it small and predictable:
 
 | Path | Who writes | What it holds |
 |---|---|---|
-| `AGENTS.md` | the controller | standing rules and the owner's decisions, each with date and words ([template](../../captain/templates/AGENTS.md)) |
-| `CREW.md` | the controller | the lanes' contract ([template](../../captain/templates/CREW.md)) |
+| `AGENTS.md` | the controller | the controller's own rules and the owner's decisions, each with date and words ([template](../../captain/templates/AGENTS.md)) |
+| `CREW.md` | the controller | the lanes' contract and the owner words lanes cite ([template](../../captain/templates/CREW.md)) |
 | `DIGEST.md` | the controller | Needs you / New / In progress, rewritten every turn ([template](../../captain/templates/DIGEST.md)) |
 | `NOTES.md` | the controller | the append-only timestamped log the digest is derived from ([template](../../captain/templates/NOTES.md)) |
 | `skills/<name>/SKILL.md` | the controller | crew procedures the lanes load (the runbooks) |
@@ -73,8 +75,10 @@ surface. Keep it small and predictable:
 | `handoffs/` | lanes | datasets and specs the next lane needs; `handoffs/flaky-ledger.md` is the flaky ledger ([template](../../captain/templates/flaky-ledger.md)) |
 | `plans/` | the controller | approved plans, with their Approvals table |
 
-Scope instructions in the drive root (`AGENTS.md`, `CREW.md`) apply to every thread in
-the crew, so a rule written there needs no relaying.
+On Capy, crew threads read `CREW.md` on every turn but never the drive-root `AGENTS.md`,
+which reaches the controller alone ([Capy's Captain docs](https://docs.capy.ai/captains)).
+Put every lane-facing rule, and every owner word a lane must cite, in `CREW.md`'s standing
+approvals with its date and words; a rule kept only in `AGENTS.md` needs relaying.
 
 On Capy, `tools.capy.read` returns a view of a file, not the whole file: roughly the first
 38,000 characters, with each line cut at 2,000. A program that reads a file, changes it
@@ -154,6 +158,34 @@ such decision with a plain-language explanation of every option: what it is, why
 matters, what each answer does, and what it costs. A gate code or a tool's result line
 alone is not an ask.
 
+A lane goes forward instead of stopping to fix. When one item goes bad (a page, a file,
+a test case, a line of a report), it sets that item aside, keeps the rest of the work
+moving, says in its next report what it set aside and why, and repairs the item
+afterwards. Two things still stop work: a red main gets the change that broke it
+reverted rather than the whole crew waiting on a root cause, and a finding at the
+blocking floor ([review-policy.md](../../docs/review-policy.md)) still stops the PR it is
+found in.
+
+When a review round finds another case of a kind an earlier round already found (another
+bypass, another misfire, another double-send path), a lane stops patching cases and changes
+the design. Either it lists every case up front (each caller or trigger against each
+outcome: done, failed, failed partway, refused, retried) with a test for each case that
+sends, deletes or grants, or it rebuilds on a shape that can't have that kind of bug, such
+as an allowlist of named file types instead of a guess about what a file contains. Four
+crews reached this on their own: one PR met a new double-send path in each of four rounds,
+one took five /ship runs before an allowlist rebuild passed in one, one closed a
+pattern-matching PR for a rebuild after every round found new misfires, and one dropped
+exemptions after reads kept finding bypasses.
+
+To narrow a safety or security guard that catches too much, a lane keeps the broad match
+and adds an exemption that a test proves, never a narrower replacement match. A guard that
+decides by matching command text is bypassed by quoting, environment variables,
+redirection, `xargs` or a renamed program, so when reviews keep finding bypasses of an
+exemption, drop the exemption and change the caller or remove the capability instead.
+Three crews hit this: three review blockers on one PR came from replacing a broad match
+with a narrower one, a narrowed command hold was bypassed three ways, and a wrapper that
+blocked one migration command outright broke every upgrade.
+
 ## Lane context
 
 Every step a lane takes re-reads its whole conversation. A step within about five minutes
@@ -173,7 +205,7 @@ cheap:
   A status read in between counts and does not restart the 30 minutes. A wait expected to run
   longer sleeps on its operations alone. For short lane waits this overrides "waits go on
   operations, never on polling wakes" ([unattended.md](../../docs/unattended.md#report-length)). The
-  controller never warm-waits, and a lane still sleeps while /ship runs
+  controller never warm-waits, and a lane running /ship follows the waits in `ship/DRIVER.md`
   ([the lane's /ship sequence](#the-lanes-ship-sequence-before-ready)).
 - **Batched reads.** Independent reads (files, greps, pull request and thread state) go in
   one parallel program, not one call each. Each call returns 4k characters or less; long
@@ -191,15 +223,24 @@ cheap:
   is still worth it. Spend is the
   thread's credit meter, never a token count.
 - **Keep the PR to the end.** A lane keeps its PR until it merges or closes and hands
-  off only at that boundary, never mid-PR on a token count. When its own tokens pass 1
-  billion (about $330), it checks in with the controller once, then carries on unless
-  told otherwise. Standing threads that wake on every event (merge lanes, watchers, an
-  automation's standing thread) still rotate at 500M own tokens or 3 days, and subagent
-  limits stay as they are: look at any subagent past 100M, and never reuse one across PRs
-  ([/runaway-stopper](../../runaway-stopper/SKILL.md)). Why: every handoff wakes the
+  off only at that boundary, never mid-PR on a token count. When its own tokens pass
+  500M, it checks in with the controller once, then carries on unless told otherwise.
+  Standing threads that wake on every event (merge lanes, watchers, an automation's
+  standing thread) rotate at 250M own tokens or 3 days. Look at any subagent past 50M,
+  and never reuse one across PRs ([/runaway-stopper](../../runaway-stopper/SKILL.md)).
+  These lines are half their figures before 2026-11-15, because Capy's token counts have
+  read about half what they did since then for the same work. Why: every handoff wakes the
   controller, whose tokens cost about 1.7 times a lane's, and handoffs are where orphaned
   PRs came from. One PR went through four threads in eight hours (about 103k credits) on
   per-thread token stops and was still a draft.
+- **Subagents earn their context.** A lane starts a subagent only for parallel work whose
+  context can be thrown away, a fresh-eyes review, or a model from another family. It
+  never starts one to run a step of its own procedure (a test run, a rebase, a report),
+  because the subagent re-reads its own brief and context on every step and its tree's
+  spend adds to the lane's: subagent trees were about a quarter of one day's crew spend.
+  The brief names the compact result the subagent returns, such as a verdict line, a file
+  path or a short list, and nothing else comes back. /ship is the lane's own procedure, so
+  the lane runs it in its own thread; only /ship's reviewers are subagents.
 
 ## New threads join the crew
 
@@ -245,6 +286,15 @@ went stale and conflicting, and started to look like junk.
   does this for rotations), while the old thread stays: a successor never makes archiving a
   thread with an open PR OK. When no successor is needed yet, the Captain takes the work
   itself, on an issue assigned to a live thread with the trigger written in it.
+- **Move the clock with the work.** A successor brief lists every wait, watch, webhook and
+  automation the old thread holds, not only its PRs, and the successor registers and
+  confirms each one before the old thread cancels its own, because archiving a thread can
+  pause its automations. A thread holding a deadline checks its waits after every wake,
+  because another wake can end a timer wait for good, and a paid run on an unattended
+  machine collects its own results at the end of its chain instead of trusting a later
+  wake. Three crews lost work this way: an archive paused a one-shot automation, timer
+  waits ended by other wakes never came back, and a wake that came about seven hours late
+  let a VM reaper take a run's ledger.
 - **Archive through the check.** Before archiving any crew thread, re-assign every open
   issue it holds to a live thread or close it, then archive with the one program below. It
   reads the thread and its open issues, runs `gstack-archive-check thread`, and archives
@@ -471,32 +521,30 @@ a push included. The sequence that works unattended on Capy (steps 3 to 8 run in
    `/ship --resume <record>`; no READY goes out on the conditional receipt,
    except on a train with `gates` ([Merge trains for other repos](#merge-trains-for-other-repos)).
 9. READY: `gstack-ship-queue ready --pr <n> --pregate <pregate.json> --screen|--no-screen`;
-   send the printed block. The lane runs this on /ship's completion wake, below.
+   send the printed block. The lane runs this once /ship prints its receipt, below.
 10. After the slot call, the stamp commit keeps the pin's receipt; re-READY with the same
     receipt, no second /ship.
 
-When /ship runs in a subagent, the lane sleeps while it runs. After dispatching /ship, the
-lane ends its turn and wakes only on /ship's completion: one wake to relay READY, because the
-controller hears READY from the lane, never from its subagent. So the lane holds no pull request watch of its own
-while /ship runs: /ship opens the pull request, and on a re-READY the lane cancels the watch
-it already holds before it dispatches. Every READY duty has one owner, so `train build`
+The lane runs /ship itself, in its own thread: one call per `ship/DRIVER.md` phase, with every
+reviewer started as the lane's own subagent. It never hands /ship to a subagent. gstack's trial of
+/ship without one (GST-3003, 30 paired runs on fresh threads, review and fix phases only) found no
+clear difference in cost or catches; its verdict rested on one scoring ruling, and the owner chose to
+drop the extra layer (A1, 2026-11-22). Lanes that reach /ship with a large context were not measured.
+Every READY duty has one owner, so `train build`
 never refuses the pin with `QUEUE_NOT_READY` for a step nobody ran:
 
 | READY duty | Owner |
 |---|---|
 | The ship receipt (`SHIP_RECEIPT:`) and the pregate record behind the `PREGATE:` line (steps 4, 7 and 8) | /ship |
-| `gstack-ship-queue ready --pr <n> --pregate <pregate.json> --screen\|--no-screen` at the pin, with its notes pushed to origin `refs/notes/gstack-trains` (step 9; /ship runs on the lane's machine, or the lane copies its `pregate.json` over first) | the lane |
+| `gstack-ship-queue ready --pr <n> --pregate <pregate.json> --screen\|--no-screen` at the pin, with its notes pushed to origin `refs/notes/gstack-trains` (step 9, on the lane's machine, where /ship ran) | the lane |
 | The decision-trail audit and the READY's `Attention` section, when the crew keeps a trail ([unattended.md](../../docs/unattended.md#the-decision-trail)) | the lane |
 
-On the completion wake the lane subscribes to the pull request's check and review notices,
-reads its checks and comments once (a notice that landed while /ship ran went to /ship, or to nobody on a re-READY),
-stops the /ship subagent, runs `ready`, audits its trail, writes `Attention` and sends the
-READY. A completion that ends `SHIP_PAUSED: base-red` follows step 8 instead: the lane
+When /ship prints its receipt, the lane reads the pull request's checks and comments once,
+runs `ready`, audits its trail, writes `Attention` and sends the READY. A run that ends
+`SHIP_PAUSED: base-red` follows step 8 instead: the lane
 registers the base-red wait, tells the controller, and sends no READY. From then on the lane handles the pull request's events as before: red checks, human
-review, the slot stamp and re-READY of step 10, and any receipt carry. It does that work
-itself or sends it to the subagent as an explicit instruction. The tradeoff: a red check
-that lands while /ship runs waits for /ship to finish instead of being fixed in parallel.
-In exchange, the lane stops re-reading its whole context on every notice during /ship. On
+review, the slot stamp and re-READY of step 10, and any receipt carry. A red check that
+lands while /ship runs waits for /ship to finish instead of being fixed mid-run. On
 Capy the mechanics are in [the gstack skill](../../capy/skill/gstack/SKILL.md#plan-approve-ship).
 
 When the base moves under a reviewed branch, merge it in; never rebase. A merge that
@@ -546,7 +594,7 @@ What to do with each refusal (nothing was merged unless the code says so):
 | `QUEUE_RECEIPT_MISSING` / `QUEUE_RECEIPT_STALE` | lane | /ship at the pin |
 | `QUEUE_NOT_READY` | lane, or Captain | no READY note: `ready --pr <n> --no-screen` at the pin; `merge: train`: use the train; closed or retargeted PR: as named |
 | `QUEUE_LAND_CHECKS` | Captain, then lane | pending: `gstack-pr-wait <n> --until green` and rerun; red: back to the lane (rule 16 rerun for a flaky case); missing: dispatch the workflow on the branch |
-| `QUEUE_LAND_MERGED_CHECKS` | lane | a `land.merged_checks` command failed on the pin merged onto main: the lane merges main (rule 19), fixes it, /ship, `ready`, new READY |
+| `QUEUE_LAND_MERGED_CHECKS` | Captain, then lane | the message says the checks changed files land's git or gh calls read: hold, nothing goes back to the lane yet; restore each named path from a trusted copy, release the lock with `land --pr <n> --pin <sha>` (no `--allow-repo-commands`), and find out why the checks wrote there. Otherwise a `land.merged_checks` command failed, or the `land.merged_ci` run was red, on the pin merged onto main: one rerun of land for a flaky case (rule 16), else back to the lane, which merges main (rule 19), fixes it, /ship, `ready`, new READY ([troubleshooting](../../docs/troubleshooting.md#queue-land-merged-checks)) |
 | `QUEUE_LAND_NOT_CLEAN` | lane, or Captain | `CONFLICTING`, or the pin conflicts with main's tip on a stale base: the lane merges main (rule 19), /ship, `ready`; `UNKNOWN`: rerun in a minute |
 | `QUEUE_TRAIN_FROZEN` / `QUEUE_LAND_LOCKED` | Captain | finish the repair or the holder first |
 | `QUEUE_TRAIN_UNTRUSTED` | Captain | a fork head; rewrite on a crew branch |
