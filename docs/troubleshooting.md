@@ -2037,7 +2037,14 @@ ends (R75: upgrades wait for the workflow boundary); fix: <install> once the
 run ends (UPGRADE_BUSY))`, for a ship-budget ledger with no `closed_at`
 written in the last 6 hours, or `review run <token> (<file>)` for a review
 start under 120 minutes old that `gstack-review-log --finish` has not
-consumed.
+consumed. A run that provably ended stops deferring at once
+(`gstack-ship-run live` prints `RUN_HOLD_RELEASED:` for each, GST-3546): the
+harness it ran under has exited or the machine restarted, or its own run
+record in its checkout finished or was abandoned (the record belongs to the
+newest ledger on that checkout created before it opened). A
+stopped run keeps deferring, since it may still claim its fix-check grant and
+resume, and so does an open run on Capy's shared harness; end a run that
+stopped working with `gstack-ship-run abandon`.
 
 **Fix.** Wait for those sessions to finish (`bin/gstack-lease list` shows
 every lease with its age and `alive|idle|dead|stale`; a holder is named as
@@ -4841,7 +4848,9 @@ keeps the old value on purpose (the refused input after a minimum version goes
 up), mark that line: `// pregate-literal: NAME=<old value> <reason>` on the line
 or on the comment line directly above it. The marker waives only that line, and
 the check lists it as `waived:`. Don't use `warn: ["literals"]` for this, since
-that turns the check off for every constant.
+that turns the check off for every constant. A JSON file can't hold a marker,
+so the check only counts JSON values tied to the constant's name; a listed JSON
+line really pins the old value, so update the golden.
 
 <a id="arg-limit"></a>
 ### `PREGATE_ENVIRONMENT` with `environment: arg-limit — E2BIG` (or `Argument list too long`)
@@ -5053,7 +5062,10 @@ line; after the last three, clear again with a finished green run of the
 lane's own workflow ([run evidence](pregate.md#run-evidence)). For a lane whose
 workflow runs only through `workflow_call`, a run of a workflow whose job says
 `uses: ./.github/workflows/<lane's>.yml` counts as a run of the lane (GST-971);
-it refuses `caller_job_skipped` when its `<calling job> / <lane job>` job did not succeed.
+it refuses `caller_job_skipped` when its `<calling job> / <lane job>` job did not succeed,
+`head_mismatch` when the caller run ran at a commit other than pregate.json's head,
+`merge_tested` when it is a `pull_request` run, and `tree_mismatch` when the head's tree
+is not pregate.json's tree (GST-3554): dispatch the caller at the head and clear with that run.
 
 Another tree is accepted in exactly one case: it differs from `pregate.json`'s
 tree only in the repo's stamp rule (`.gstack/ship-policy.json` on the base
@@ -6400,6 +6412,15 @@ released by the verify that clears the freeze
 ([QUEUE_TRAIN_FROZEN](#queue-train-frozen)). If that release push failed, the
 next `land` or `train land` takes the lock over once the freeze record it fetches
 shows the freeze cleared after the lock was written; `--break-lock` never does.
+
+Under `merge: direct`, `land --pin` takes over by itself a lock whose land has
+exited or whose 90-minute expiry has passed, and prints `LOCK_TAKEOVER:`. When it
+still refuses, the message says why: a land that is still running (wait, or stop
+the process it names if it is stuck; `--break-lock` is refused), another
+machine's land that has not expired yet (rerun after the expiry it prints, or pass
+`--break-lock` once you know that land stopped), or a deliberate hold (release it
+as the `LOCK:` line says). See
+[the land lock can't go stale](ship-policy.md#land-lock).
 
 A lock push that GitHub applied but answered with an error (an HTTP 502) is
 checked against origin's ref and counts as written, so a rerun resumes this
@@ -7945,9 +7966,14 @@ gstack can tie to one commit: the newest `via:ship` reading row since
 or its commit isn't HEAD or under it. It recorded no stop record, so
 no fix-check grant can buy that review's fix round.
 
-**Fix.** Nothing for a grant to answer. The lane's Captain ships with the open
-notes listed or parks; a fresh `/ship` run gives the head its review
-([review-policy.md](review-policy.md#rounds-per-pull-request)).
+**Fix.** The lane's Captain ships with the open notes listed, parks, or rules
+the fix round with a grant that needs no stop record: `gstack-approvals
+round-grant --pr <n> --head <the reviewed head> --kind fix-check --reason <why>
+--by <lane or Captain>` (add `--owner-ref` and `--words` inside an open run).
+The run then claims it, commits the fix, runs the one scoped fix-check
+`gstack-review-plan --round-grant <id> --stop <that head>` plans, and write
+closes the blockers that clean fix-check's fix list named
+([review-policy.md](review-policy.md#one-grant-path)).
 
 <a id="ship-run-abandon-refused"></a>
 ### `SHIP_RUN_ABANDON_REFUSED`
@@ -7957,6 +7983,13 @@ the run beat (preflight, a review start or finish, stub, stop or claim) in the
 last 60 minutes, so it may still be working; or the record names another run,
 or already ended (finished or abandoned); or the record is unreadable and the
 `--sha256` given isn't its digest. `--by` naming gstack itself is a usage error.
+
+A run whose owner process is provably gone (preflight records the harness it
+ran under; that process exited or the machine restarted) is taken at any age,
+and no longer holds gstack upgrades either (`gstack-ship-run live`, GST-3546).
+On Capy every session runs under one shared harness, so there the 60 minutes
+still apply to an open or stopped run; once abandoned or finished it releases
+the upgrade hold at once.
 
 **Fix.** Run `gstack-ship-run status`. It prints the run, its state, its
 `beat_age` and the exact abandon command. Wait until the earliest abandon time
@@ -7983,7 +8016,10 @@ The digest binds the abandon to the bytes you inspected.
 
 **Meaning.** `gstack-ship-receipt claim` found another `/ship` run's grant
 record for this round grant in the PR body's runs block. A grant buys one round,
-and a voided run's claim still spends it.
+and a voided run's claim still spends it. Within the run that claimed it, a
+fix-check row that doesn't count (`converged:false`, partial hunks) spends
+nothing: log a correct row in the same run instead of asking for a new grant
+([review-policy.md](review-policy.md#one-grant-path)).
 
 **Fix.** Record a new grant for the stop the PR is at now; `gstack-ship-receipt
 stop` prints the command ([troubleshooting](#pr-round-cap)).
@@ -7992,8 +8028,9 @@ stop` prints the command ([troubleshooting](#pr-round-cap)).
 ### `GRANT_UNKNOWN`
 
 **Meaning.** `gstack-ship-receipt claim --grant <id>` found no approved
-`review_round_grant` row with that id in the branch's approval record or its
-mirror.
+fix-check or round grant with that id in the branch's approval record or its
+mirror: neither a `gstack-approvals round-grant` row nor an owner's
+`review_loop_grant <head>` row (both are the same grant since GST-3546).
 
 **Fix.** Pass the id `gstack-approvals round-grant` printed, from a checkout
 that sees that record ([troubleshooting](#pr-round-cap)).
