@@ -4,7 +4,7 @@ Set CYCLES to 0 on first entry only, with PASS set to 1,
 `REVIEW_SINCE=$(date -u +%Y-%m-%dT%H:%M:%SZ)` saved and the `ship: review_scope`
 policy line (Step 3) kept. Every entry saves `PASS_HEAD=$(git rev-parse HEAD)`; from pass 2 on,
 `RANGE_BASE` is the previous pass's PASS_HEAD. Every entry also runs
-`mkdir -p .gstack/tmp && { rm .gstack/tmp/targeted.json 2>/dev/null || true; } && _EX=$(git rev-parse --git-path info/exclude) && mkdir -p "$(dirname "$_EX")" && { grep -qxF '/.gstack/tmp/' "$_EX" 2>/dev/null || printf '\n/.gstack/tmp/\n' >> "$_EX"; }`
+`mkdir -p .gstack/tmp && { rm .gstack/tmp/targeted.json 2>/dev/null || true; rm .gstack/tmp/outside-voice.json 2>/dev/null || true; } && _EX=$(git rev-parse --git-path info/exclude) && mkdir -p "$(dirname "$_EX")" && { grep -qxF '/.gstack/tmp/' "$_EX" 2>/dev/null || printf '\n/.gstack/tmp/\n' >> "$_EX"; }`
 (a pass without the targeted reader leaves no record, and the record never reads as an uncommitted edit). Keep existing approvals; changed
 finding scope needs a new decision. Order: checklist/design, specialists (9.1),
 Red Team (9.2), QA (9.2.1), dedup (9.3), scope, fixes and logging (9.4).
@@ -43,6 +43,9 @@ Red Team, the Step 11 reviewers) carries a literal sha you write in:
 `DIFF_BASE=<diff-base>`, the merge base on pass 1 and `RANGE_BASE` from pass 2 on.
 A reviewer never sees your shell's `RANGE_BASE`; a variable left in a prompt
 re-reads the whole branch. An outside backend receives the range `RANGE_BASE..HEAD`.
+A merge of `<base>` since `RANGE_BASE` would put everything it brought in that range, so the
+core read and every brief then use the merge base (the dispatcher prints `RANGE_BASE_MOVED:`);
+`--range-base` and the log row keep `RANGE_BASE`.
 Under `review_scope all` every pass reads the full diff. The gate scan (2.5) and
 the QA probes keep the whole candidate:
 they are tools, not reviewers. `NO FINDINGS` is the expected result for a clean range.

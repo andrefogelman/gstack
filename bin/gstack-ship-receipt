@@ -7,7 +7,7 @@
  *                             [--session-kind <k>] [--artifacts-consumed <n>/<m>] [--run <id>] [--thread <id>]
  *                             [--receipt <tree-receipt.json>] [--policy <label>] [--preregistration <text>] [--history <text>]
  *                             [--pregate <pregate.json>] [--issues <json|@file>] [--approval <line>]... [--approval-run <dir>]...
- *                             [--base-red <pause.json>]
+ *                             [--base-red <pause.json>] [--outside-voice <OUTSIDE_VOICE_RECORD json|@file>]
  *                             [--out <file>] [--body <pr-body.md>] [--json]
  *   gstack-ship-receipt read --pr <n> [--repo <owner/repo>] [--check-prose] [--json]
  *   gstack-ship-receipt read --body <file> [--json]
@@ -58,7 +58,7 @@ import {
 import { checkDocsCaps, docsCapLine, docsExceptionLine, parseReceiptDocs } from '../lib/ship-receipt-docs';
 import { absorbedByBase, comparePath, contextPacket, PACKET_SECTION_CAP, readScopedReview, touchedPaths } from '../lib/ship-patch';
 import { planRecheck, recheckPacket } from '../crew/lib/ship-recheck';
-import { carryExcludeBinds, deeper, depthBelow, exceptionProblems, parseReviewTargeted, plainDocsSince, platformReceiptDepth, ruledChangeSince, receiptExclude, receiptExcludeFallback, receiptReviewAtHead, receiptTargetedAtHead, targetedClassesSince, writeExcludeBinds } from '../lib/ship-receipt-depth';
+import { baseMovedSince, carryExcludeBinds, deeper, depthBelow, exceptionProblems, parseReviewTargeted, plainDocsSince, platformReceiptDepth, ruledChangeSince, receiptExclude, receiptExcludeFallback, receiptReviewAtHead, receiptTargetedAtHead, targetedClassesSince, writeExcludeBinds } from '../lib/ship-receipt-depth';
 import { RISK_CLASSES, type RiskClass } from '../lib/review-risk';
 import { checkReceiptProse, proseLine } from '../lib/ship-receipt-prose';
 import { resolveStateRoot } from '../lib/state-root';
@@ -161,6 +161,10 @@ write flags: --pr --head --base --version --gated-tree --predecessor --gate <jso
   another run refuses (GST-1616).
   --no-stop <json|@file> (a JSON array of {class, reason, evidence}: each routine stop the run recorded and went on past, class one of
   test-timeout-fix, pregate-flake-rerun, autoplan-regate; gstack-no-stop refuses the retired scoped-fix-check); recorded as no_stop.
+  --outside-voice <json|@file> (gstack-review-dispatch verify's OUTSIDE_VOICE_RECORD: {status, provider, model, family}, its JSON or
+  text holding the line, such as verify's whole output): recorded as outside_voice; status completed, unavailable or skipped. A
+  completed read needs a recognized family and a different recognized native_family; anything else completed is RECEIPT_INVALID.
+  Missing coverage is unavailable or skipped, never blocking (GST-4140).
   --declare-risk <classes> (the same list gstack-review-plan --declare-risk took): joins review_depth's risk and only raises
   its depth; review_depth.declared and .detected record both lists (GST-1129). An unknown class is RECEIPT_INVALID.
   --platform-review <id> (NEXT: platform's PLATFORM_REVIEW: id): records review_depth platform with capy-ai[bot]'s review <id> at HEAD;
@@ -168,7 +172,10 @@ write flags: --pr --head --base --version --gated-tree --predecessor --gate <jso
   no numeric, results or prereg claims, and that review is on the PR at HEAD. review_depth.mode records lean, panel or platform.
   --review-targeted <json|@file> ({classes, rules, brief_sha, status, findings, raised_by, head}: gstack-review-dispatch verify
   --targeted-out); recorded as review_targeted bound to the receipt's product_patch_id, and refused (RECEIPT_INVALID) when the
-  commit the reader read (head) is not an ancestor or a change since it carries a targeted class (gate scan included). write and carry
+  commit the reader read (head) is not an ancestor or a change since it carries a targeted class (gate scan included). A path only a
+  base merge moved since the read carries: the PR's hunks there are the read ones, or the merge spliced base tokens into them and the
+  path is an output the --pregate regen check proved or --context-reviewed <record.json> (finish's clean scoped-review record for
+  HEAD's tree) covers it (GBRA-108). write and carry
   refuse a receipt whose head needs a targeted class (money, gate, auth, secret) that no done pass covers, as the queue's
   targeted verdict does (#3859) (RECEIPT_INVALID, RECEIPT_CARRY_REFUSED).
   --approval-run <autoplan run dir> (repeatable; resolves plan-sha citations) (W2: a class declared in origin/<base>'s
@@ -192,6 +199,19 @@ function jsonArg(raw: string | undefined): Record<string, unknown> | undefined {
   const parsed = JSON.parse(text);
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('expected a JSON object');
   return parsed;
+}
+/**
+ * --outside-voice: verify's OUTSIDE_VOICE_RECORD: JSON (one line or pretty-printed), or text holding its OUTSIDE_VOICE_RECORD: line
+ * such as verify's whole output, or @<file> holding either (GST-4140); validateReceipt checks it.
+ */
+function outsideVoiceArg(raw: string | undefined): ShipReceipt['outside_voice'] {
+  if (raw === undefined) return undefined;
+  const text = (raw.startsWith('@') ? fs.readFileSync(raw.slice(1), 'utf8') : raw).trim();
+  const parse = (s: string) => { try { return { v: JSON.parse(s) }; } catch { return undefined; } };
+  const line = text.split('\n').map(l => l.trim()).filter(l => l.startsWith('OUTSIDE_VOICE_RECORD:')).at(-1);
+  const got = parse(text) ?? (line === undefined ? undefined : parse(line.slice('OUTSIDE_VOICE_RECORD:'.length).trim()));
+  if (got) return got.v;
+  throw new Error(`--outside-voice expects the JSON gstack-review-dispatch verify prints after OUTSIDE_VOICE_RECORD: ({"status","provider","model","family"}), or text holding that line; verify prints it only when VERIFY is clean. Got ${JSON.stringify(text.slice(0, 120))}`);
 }
 /** --no-stop <json|@file>: the routine stops this run recorded and went on past (K1), a JSON array of {class, reason, evidence}. */
 function noStopArg(raw: string | undefined): ShipReceipt['no_stop'] {
@@ -350,13 +370,26 @@ async function cmdWrite(rest: string[], json: boolean): Promise<number> {
   }
   if (excludeBound.line) process.stderr.write(excludeBound.line + '\n');
   const product = reviewedProduct(repoRoot, base, head, pregateFile);
+  const contextReviewed = flag(rest, '--context-reviewed');
+  const scoped = contextReviewed === undefined ? undefined : readScopedReview(contextReviewed, { tree: product.head_tree ?? 'unreadable' }, []);
+  if (scoped && !scoped.ok) { process.stderr.write(resultLine('gstack-ship-receipt write', 'RECEIPT_INVALID', `--context-reviewed: ${scoped.message}; nothing written`) + '\n'); return EXIT.fail; }
   let targeted: ReturnType<typeof parseReviewTargeted> | undefined;
+  const moved = new Map<string, ReturnType<typeof baseMovedSince>>();
+  const movedSince = (read: string) => { if (!moved.has(read)) moved.set(read, baseMovedSince(repoRoot, read, headSha ?? head, base, scoped?.ok ? scoped.review.paths : [])); return moved.get(read)!; };
+  const carriedSince = (read: string) => movedSince(read)?.carried ?? [];
   if (flag(rest, '--review-targeted') !== undefined) {
-    try { targeted = parseReviewTargeted(jsonArg(flag(rest, '--review-targeted')), product.product_patch_id ?? 'none', read => reviewedProduct(repoRoot, base, read, pregateFile).product_patch_id, read => targetedClassesSince(repoRoot, read, headSha ?? head, base, review.exclude.state === 'active' ? review.exclude.excluded : undefined), read => plainDocsSince(repoRoot, read, headSha ?? head, base), read => spawnSync('git', ['merge-base', '--is-ancestor', read, headSha ?? head], { cwd: repoRoot, timeout: 30_000 }).status === 0, read => ruledChangeSince(repoRoot, read, headSha ?? head, base)); } catch (e: any) { targeted = { ok: false, message: `--review-targeted: ${e.message}` }; }
+    try { targeted = parseReviewTargeted(jsonArg(flag(rest, '--review-targeted')), product.product_patch_id ?? 'none', read => reviewedProduct(repoRoot, base, read, pregateFile).product_patch_id, read => targetedClassesSince(repoRoot, read, headSha ?? head, base, review.exclude.state === 'active' ? review.exclude.excluded : undefined, carriedSince(read)), read => plainDocsSince(repoRoot, read, headSha ?? head, base, carriedSince(read)), read => spawnSync('git', ['merge-base', '--is-ancestor', read, headSha ?? head], { cwd: repoRoot, timeout: 30_000 }).status === 0, read => ruledChangeSince(repoRoot, read, headSha ?? head, base, carriedSince(read))); } catch (e: any) { targeted = { ok: false, message: `--review-targeted: ${e.message}` }; }
   }
-  if (targeted && !targeted.ok) { process.stderr.write(resultLine('gstack-ship-receipt write', 'RECEIPT_INVALID', `${targeted.message}; nothing written`) + '\n'); return EXIT.fail; }
+  if (targeted && !targeted.ok) {
+    const read = [...moved.keys()][0];
+    const spliced = read ? moved.get(read)?.uncovered ?? [] : [];
+    const hint = spliced.length ? `; the base merge spliced lines into the hunks the reader read in ${spliced.join(', ')}: pass finish's clean scoped-review record with --context-reviewed <record.json> and write carries the record across them` : '';
+    process.stderr.write(resultLine('gstack-ship-receipt write', 'RECEIPT_INVALID', `${targeted.message}${hint}; nothing written`) + '\n');
+    return EXIT.fail;
+  }
   const edits = targeted?.ok ? targeted.targeted.ruled_edits ?? [] : [];
   if (targeted?.ok && edits.length && !keepsInternalIds(edits.map(e => e.by).join(' '), repoRoot, process.env, flag(rest, '--repo'))) targeted.targeted.ruled_edits = edits.map(e => ({ ...e, by: redactInternalIds(e.by) }));
+  for (const [read, m] of targeted?.ok ? moved : []) for (const p of m?.carried ?? []) process.stderr.write(`TARGETED_CARRIED: ${p} (the targeted record read at ${read.slice(0, 12)} carries across it: only a base merge moved it since the read)\n`);
   for (const e of targeted?.ok ? targeted.targeted.ruled_edits ?? [] : []) process.stderr.write(`TARGETED_RULED: ${e.path} (the targeted record read at ${targeted!.ok ? targeted!.targeted.read?.slice(0, 12) : ''} carries across the edit ruled by ${e.by}, approval ${e.approval}; no targeted class changed)\n`);
   const approval = approvalForReceipt({ repoRoot, base, head, citationText: [bodyText, ...flags(rest, '--approval')].join('\n'), runDirs: flags(rest, '--approval-run') });
   if (approval.kind === 'invalid') {
@@ -411,6 +444,7 @@ async function cmdWrite(rest: string[], json: boolean): Promise<number> {
       review_exclude_fallback: receiptExcludeFallback(review.exclude),
       docs_audit_read: excludeBound.read,
       no_stop: noStopArg(flag(rest, '--no-stop')),
+      outside_voice: outsideVoiceArg(flag(rest, '--outside-voice')),
     };
   } catch (e: any) { process.stderr.write(`gstack-ship-receipt write: ${e.message}\n`); return EXIT.usage; }
   if (input.pr !== undefined && !Number.isInteger(input.pr)) { process.stderr.write('gstack-ship-receipt write: --pr must be an integer\n'); return EXIT.usage; }

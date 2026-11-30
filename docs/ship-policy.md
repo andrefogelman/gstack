@@ -1334,7 +1334,7 @@ The ```` ```gstack-ship-receipt ```` block is the handoff record: identifiers
 first (`pr`, `head`, `version`, `base`), then the evidence (`gate`, `ci`,
 `head_tree`, `product_patch_id`, `gstack_version`, `review_depth`, `pregate`,
 `issues`, `approval`, `docs`, `review_loop`, `review_loop_exception`, `design`,
-`carry`, `no_stop`), validated
+`carry`, `no_stop`, `outside_voice`), validated
 against the `ship-receipt` schema (`gstack-artifact schema ship-receipt`) and
 read back by `gstack-ship-receipt read`, `result`, `carry` and the queue.
 Since GST-3562 (H), write and the queue's binding check need none of the
@@ -1355,6 +1355,34 @@ and `read`, `result`, `gstack-ship-queue ready`, `train build` and `verify
 --train` accept the receipt like any other. A repository that has a CHANGELOG
 but no version source records no `version` at all (the audit still says what
 it looked for); pass `--version` to name one.
+
+**`outside_voice`.** The second-model read the review ran, from
+`gstack-ship-receipt write --outside-voice '<json>'`, where the JSON is the line
+`gstack-review-dispatch verify` prints after `OUTSIDE_VOICE_RECORD:` (the line
+itself is accepted too, as is `@<file>`): `{ status, provider, model, family }`, with
+`native_family` when the lane's family is known and `reason` for missing coverage.
+`status` is `completed` (a review the outside model returned), `unavailable`
+(Codex or the host reader was down, disabled, rate-limited or refused under
+`cyber_policy` on every attempt) or `skipped` (the review plan listed no outside
+voice). A `completed` record needs the family its model id names (a bare router
+prefix such as `bedrock/` names none) and a recognized `native_family` that
+differs; a same-family fallback (a Claude reader beside a Claude lane), an
+unrecognized family or a missing native family is `RECEIPT_INVALID` and nothing
+is written. Missing coverage never blocks: record it as `unavailable` or
+`skipped`, never as a completed read by the lane's own family. `verify` itself
+reports an outside read it cannot prove cross-family (no model from
+`--outside-model` or the reply's closing `OUTSIDE_STATUS:` line, or no
+`--native-model`) as `unavailable`, so its record always binds, and it prints
+the record only when `VERIFY` is clean (`OUTSIDE_VOICE_RECORD_WITHHELD:`
+otherwise). `--outside-voice` also takes pretty-printed JSON or `verify`'s whole
+output. The field is
+optional, so receipts written before it stay valid. `/gstack-ship` runs
+`verify --outside-voice-out .gstack/tmp/outside-voice.json`, which saves the record
+only when `VERIFY` is clean, and Step 19's write passes `--outside-voice` with that
+file whenever it exists (GST-4140). Codex's closing `OUTSIDE_STATUS:` line in
+Step 11 names `model=` and `family=`, so a Codex read collected without
+`--outside-model` still proves its family. A closing `OUTSIDE_STATUS: unverified`
+records the read as `unavailable`, though its findings still merge.
 
 **`design`.** On a rendered-UI diff (`gstack-diff-scope` reports
 `SCOPE_FRONTEND=true` for the committed range, which counts CSS, views,
@@ -1563,6 +1591,18 @@ do not count toward the bound, and gstack reads them in git calls of at most
 `Excluded by base policy <ref>@<sha12> (selection <digest>): <n> files, <bytes> bytes
 on this branch matching <patterns>. They are not in your diff; do not report on
 their absence.`
+
+**Edits after review.** A file that changed since review and that the base
+policy's selection at HEAD excludes (a golden a base merge regenerated, say) is
+in no reader's diff, so `gstack-ship-release finish` routes it as `excluded=<n>` on
+`ROUTE:` and prints `REVIEW_EXCLUDED: <path>`, instead of stopping for a new
+review of a diff that leaves it out (GBRA-108: a regenerated golden on
+gbrain#10787). It reads the same selection `gstack-ship-receipt write` records,
+from `origin/<base>`, so a branch's own patterns never count; a kept file (a
+gate path, a gate-tagged, code, config or agent-prose file), a file under the
+base policy's `review.risk_paths` and every other file still stop. CI and the
+finish lanes still test the excluded file, and it does not stale the Step 14.5
+docs audit.
 
 <a id="review-content-patterns"></a>
 ### `review_content_patterns`: published data with code-shaped names
@@ -3468,6 +3508,15 @@ another project. The keys:
 | `exempt_branch_prefixes` | Branch prefixes that gstack's own tools generate; those branches are not checked, and their bodies only warn. |
 | `replace_default_terms` | `true` uses `terms` alone; by default gstack's own list (outside voice, pregate, receipt, ledger, fix-check, carry, stamp, restamp, train, lane, soak and their plurals) is added to it. |
 | `body_since` | A date: the body shape refuses only for PRs created on or after it (default: `since`), so open PRs are not broken by the new rule. |
+| `unfolded_headings` | Heading texts, without the `## ` and in any case, of PR body sections that another check in the repository reads, such as `Wall of shame review report`. gstack-post leaves those sections open where they are, and the body shape check does not count them against the three-line limit or as text outside a fold. Listed words and receipt placement are still checked there ([writing-prs.md](writing-prs.md#sections-kept-open)). |
+
+The smallest valid file is
+`{"codes": [], "terms": [], "replace_default_terms": true, "since": "YYYY-MM-DD"}`,
+plus `unfolded_headings` if you need it. Any file turns on refusals: a
+`word(scope):` title prefix and a body that breaks the shape are refused for PRs
+opened on or after `since`. A repository that only needs one section kept
+open, and wants no other checks, can skip the file and use the
+`<!-- gstack-post: keep-unfolded -->` line under that heading instead.
 
 gstack's own file lists its tracker prefixes (GST, GSTA, GBRA, GEVA, FOUN, HARN,
 ALPH) and R-numbers (`R76`), the crew and Captain names, and the words last
