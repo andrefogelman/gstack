@@ -5,7 +5,7 @@ Lazy index for optional `/review` workflows. Read a file ONLY when its trigger a
 | Trigger | File to read |
 |---|---|
 | Full category checklist & suppressions (Pass 1 & Pass 2) | `review/checklist.md` |
-| PR has existing review-bot comments (e.g. Greptile) | `review/greptile-triage.md` |
+| PR has existing review-bot comments (e.g. Pullfrog) | `review/greptile-triage.md` |
 | `TODOS.md` formatting when adding or updating TODOs | `review/TODOS-format.md` |
 | UI / frontend diff needing visual & interaction checks | `review/design-checklist.md` |
 | Gate relaxation scan details (thresholds, skips, retries) | `review/gate-integrity.md` |
