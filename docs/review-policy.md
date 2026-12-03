@@ -58,7 +58,7 @@ whatever class it resembles.
 | **bounded repeat work** | A re-dispatch on every call, a redundant screen after main moves, an orphaned scratch branch, a refusal that could come one step earlier in the sequence, a settle that could wait one more check. | The operation completes, nothing is lost, and the cost is one more bounded run; uncapped spend is the sideways sweep's CRITICAL, not this class. |
 | **conservative refusal** | Stale state scoped wider than its cause: a RED verdict that keeps refusing a head after main moved, a pending result that keeps refusing after it settled. | A refusal costs a rerun and never passes something wrong; a wrong pass would be the floor. |
 | **artifact presentation** | A string from an artifact printed verbatim into a parsed line (whitespace, control characters); a classifier that reads a non-zero exit code beside a non-RED verdict as RED. | Display and classification of the repository's own output; it forges no parsed field. |
-| **test gap** | A state-matrix cell without a test, a coverage percentage, a weak or flaky test, a fixture that shares the coordinator's environment. | Category `testing`, below the floor by definition above; a gap is work for the test audit, not a defect in the diff. Precedence for state machines: the specialist still reports each untested cell CRITICAL so `gstack-state-matrix check` proves the matrix complete, and `gstack-state-matrix findings` maps it to INFORMATIONAL per matrix cell before the merge; a wrong row or collapsed kinds stays CRITICAL, and a cell with a second finding keeps both. |
+| **test gap** | A state-matrix cell without a test, a coverage percentage, a weak or flaky test, a fixture that shares the coordinator's environment. | Category `testing`, below the floor by definition above; a gap is work for the test audit, not a defect in the diff. A CRITICAL `testing` finding placed on a test file the diff does not touch says that unchanged test fails with the diff: the floor's first clause, so it is a blocking defect, fixed in this PR (HARN-92); a gap sits on the path of the code it leaves untested, and a weak or flaky test finding on a test the diff adds or changes stays a gap. Precedence for state machines: the specialist still reports each untested cell CRITICAL so `gstack-state-matrix check` proves the matrix complete, and `gstack-state-matrix findings` maps it to INFORMATIONAL per matrix cell before the merge; a wrong row or collapsed kinds stays CRITICAL, and a cell with a second finding keeps both. |
 
 A reviewer that wants a class promoted argues it against the floor with a
 reaching input, in the finding, and the owner rules; the table records the
@@ -103,7 +103,9 @@ incomplete coverage, which blocks until the reviewer is rerun.
    review stops for the Captain. The cap limits fix rounds, not Step 11's voices: on gate
    class a stop waits for Step 11's adversarial, outside and targeted voices
    (`NEXT: voices`), so gate code never reaches "ship with open notes" without
-   them (GST-967). The cap approves nothing. This cap counts rounds inside one
+   them (GST-967), and so does a loop that is done (HARN-92): a clean pass before
+   Step 11 ran plans `NEXT: voices`, never `NEXT: done`, so the plan, Step 11's
+   `pass --voices` and the receipt agree that the head still owes them. The cap approves nothing. This cap counts rounds inside one
    run. Across heads and runs the PR's own count applies ([rounds per pull
    request](#rounds-per-pull-request)).
    Owner grants of a fix-check and round grants are gone (GST-3562 part 4):
@@ -163,7 +165,7 @@ caught on another crew's PRs.
    before merge), and `read-only` after two. Carry may still print `RECHECK:
    advisory … packet=<file>`: one reader may read that packet for advice, but
    its verdict never rebinds the receipt, and `carry --recheck` is refused
-   ([scoped re-check](troubleshooting.md#receipt-carry-recheck)). A receipt an
+   ([scoped re-check](../crew/docs/troubleshooting.md#receipt-carry-recheck)). A receipt an
    older gstack carried through a re-check (its `carry.reason` names `scoped
    re-check by`) carries no further, not even through a base merge or a stamp,
    and `gstack-ship-queue` won't bind it (`QUEUE_RECEIPT_STALE`): the code that
@@ -176,7 +178,7 @@ caught on another crew's PRs.
    `pr_rounds=` but don't count against it. A fix at the cap gets one read-only
    full review of the final head (GST-3562 A), and a fix after that review stops
    for the lane's Captain. The stop is the lane's or Captain's call, never an owner ask
-   ([troubleshooting](troubleshooting.md#pr-round-cap)).
+   ([troubleshooting](../crew/docs/troubleshooting.md#pr-round-cap)).
 5. **Read-only final review.** A PR that already had two full rounds and whose
    own code changed since still gets one full review of its final head. It has
    no fix round: below-floor findings ship as notes, and a blocker (open or
@@ -248,15 +250,17 @@ rows, `claim`) was removed in GST-3562 part 4.
 | a fix after that read-only review | stop: the lane's Captain rules it a note (one `gstack-approvals rule --finding edit:<path>` per changed path, deletions included, which finish then routes as `RULED_EDIT`: [ruled edits](ship-policy.md#ruled-edits)), or the fix goes to a new /gstack-ship run's read-only full review |
 | a full pass that leaves a blocking finding open (fixed or not) | stop: name it for the owner |
 | a stop (any row above) on gate class before Step 11's voices ran | Step 11's voices (adversarial, outside, targeted), then ask again with `--adversarial-ran` |
+| done (any row above) on gate class before Step 11's voices ran | Step 11's voices (adversarial, outside, targeted), then ask again with `--adversarial-ran`, which plans done (HARN-92) |
 
 GST-3562 A retired the fix-check (`nextStep` plans none; its 3,932,160-case replay
 against main's table is `test/fixtures/review-pins/replays/GST-3562-A.json`), and
 GST-3562 part 4 removed the grants that still planned one.
 
 `NEXT: voices` runs Step 11 as `done` does, from the last full pass's
-manifest; /gstack-ship then asks the plan again with `--adversarial-ran` (a blocking
+manifest. Before a stop, /gstack-ship then asks the plan again with `--adversarial-ran` (a blocking
 finding the voices queued counts as `--blocking-open`, never a new Step 9), and
-the stop it names stands.
+the stop it names stands. Before done (the reason says `before the loop is done`, HARN-92),
+Step 11 finishes as after `done`: queued fixes take a fix round while the round cap allows one.
 
 <a id="scoped-pass"></a>
 The **scoped pass is retired** (GST-3562 part 3, 2026-11-24): every round 2 is a
@@ -419,7 +423,7 @@ run past its deadline. Each scan gets one 120-second deadline, set in millisecon
 the deadline. One scan fits a minute inside the 180 seconds /gstack-ship gives
 `gstack-review-plan`; a plan that also scans a fix range runs two scans, and if they
 pass that limit the plan, run by itself or under `gstack-review-dispatch pass` or `render`, stops with
-[`REVIEW_PLAN_STOPPED`](troubleshooting.md#review-plan-stopped) before any reader
+[`REVIEW_PLAN_STOPPED`](../crew/docs/troubleshooting.md#review-plan-stopped) before any reader
 runs (`GSTACK_REVIEW_PLAN_TIMEOUT_MS` sets the limit in milliseconds). Only `classifyDiff` applies the rule (`lib/review-collect.ts`
 finds the consumers, `gstack-ship-preflight`'s `RUNTIME_LINES` reads the same
 function); every path-only caller (the receipt's gate-scan decision, the Step 16
@@ -707,7 +711,7 @@ refuse a receipt whose head needs a class no `done` record covers (`RECEIPT_INVA
 `gstack-ship-queue ready`, `train build` and `land` print
 `REVIEW_TARGETED: required=<classes|none> receipt=<classes|none|legacy>
 verdict=ok|missing|failed` and refuse
-[`QUEUE_RECEIPT_TARGETED_MISSING`](troubleshooting.md#queue-receipt-targeted-missing)
+[`QUEUE_RECEIPT_TARGETED_MISSING`](../crew/docs/troubleshooting.md#queue-receipt-targeted-missing)
 when a required class has no done pass covering it.
 
 Over the last 100 non-release commits on main (8663c3d2..8be7f213), money hit
@@ -909,7 +913,7 @@ puts in the receipt:
 | `review_loop.passes` | full review passes this ship ran (1 or 2; up to 3 under `review_scope: diff-plus-blocking` or `all`) |
 | `review_loop.blocking_found` | every blocker found (GST-951): the rows' blocking findings (classified, or an unclassified CRITICAL), plus each ledger CRITICAL (as collected or judged) that no row finding from the same reviewer at the same path:line accounts for (each row finding pairs with one per ledger), so an adversarial, outside-voice or not-yet-classified blocker counts and one whose newest classification is below the floor does not. An unreadable ledger, merged file or judged set, or a judged set changed since `judge`, is `REVIEW_SCOPE_LEDGER`, never a count |
 | `review_loop.unrecorded` | blockers found that no row gives a disposition (fixed, deferred, noted, skipped, a gate answer); absent when 0 |
-| `review_loop.open` | blockers a row still holds as `open` at its newest action, gate findings aside (GST-3075), each its ledger id or fingerprint (or `{ id, fingerprint }`); Step 11's `adversarial-review` row counts here like a pass's row but is never a pass or a round. Only a later row's action clears one, or a [trailer-carrying fix](#what-closes-a-finding) (`cleared_by_trailer`), or a trailerless fix that changed the finding's own line (`cleared_by_review`), each read clean by a later full review (a receipt written before fix-check grants were removed may still hold `cleared_by_grant`), and while any is left with no owner ruling, `gstack-ship-receipt write` refuses with [`RECEIPT_BLOCKER_OPEN`](troubleshooting.md#receipt-blocker-open); absent when 0 |
+| `review_loop.open` | blockers a row still holds as `open` at its newest action, gate findings aside (GST-3075), each its ledger id or fingerprint (or `{ id, fingerprint }`); Step 11's `adversarial-review` row counts here like a pass's row but is never a pass or a round. Only a later row's action clears one, or a [trailer-carrying fix](#what-closes-a-finding) (`cleared_by_trailer`), or a trailerless fix that changed the finding's own line (`cleared_by_review`), each read clean by a later full review (a receipt written before fix-check grants were removed may still hold `cleared_by_grant`), and while any is left with no owner ruling, `gstack-ship-receipt write` refuses with [`RECEIPT_BLOCKER_OPEN`](../crew/docs/troubleshooting.md#receipt-blocker-open); absent when 0 |
 | `review_loop.unbound` | what could not bind (GST-1168), each printed as `REVIEW_SCOPE_UNBOUND: <what>: <why>`: a row with no start token and no readable time, a `pN` ledger with no review row of pass N (a fix-check ledger in a `pN` directory is not a pass ledger, GST-1775), a row finding's `ledger_id` no ledger collected, a `Review-Finding` trailer naming nothing; absent when 0 |
 | `review_loop.ledgers_read` | dispatch ledgers the count read; absent under `--no-ledger` |
 | `REVIEW_SCOPE_VOIDED:` (stderr, not a receipt field) | an abandoned pass (GBEV-3): a `pN` ledger never judged that no row names, replaced by a later `pM` ledger (M > N) that was judged or is named. Its findings are left out of every count above instead of counting as unbound and unrecorded. A fix-check ledger and the last pass are never voided |
@@ -978,7 +982,7 @@ bounded hunk, a reading note per kind and the targeted brief for every
 class. The reader's clean record must carry the packet's `packet_sha256`,
 which the STOP line prints. A candidate that fails a proof stays behavior,
 and finish prints `ROUTE_BOUNDED_REFUSED: <path> <reason> (fix: …)`
-([troubleshooting](troubleshooting.md#route-bounded-refused)). A lane
+([troubleshooting](../crew/docs/troubleshooting.md#route-bounded-refused)). A lane
 change whose other top-level keys differ from the reviewed copy stops too. A
 targeted record read before the edits does not carry to the new head:
 receipt write still asks for the targeted reader on HEAD (a docs-only change
@@ -1014,7 +1018,7 @@ record (`head`, `paths`, `reviewer`, `verdict`, `packet_sha256`) goes back
 to write with `--docs-audit-read`, and the receipt records it as
 `docs_audit_read`. A finding, a record for another head or packet, and a
 larger edit still refuse; a finding goes to the lane's Captain
-([troubleshooting](troubleshooting.md#receipt-docs-audit-read)).
+([troubleshooting](../crew/docs/troubleshooting.md#receipt-docs-audit-read)).
 
 ## The scope knob
 
@@ -1327,7 +1331,7 @@ ones, and the arm lost blockers. `bin/gstack-review-dispatch` closes both ends:
 - `lib/review-targeted-delta.ts`: the [targeted-only read after the loop](#targeted-only-read-after-the-loop) (`test/review-plan-targeted-delta.test.ts`).
 - `lib/review-depth.ts`, `bin/gstack-review-plan`: the diff class, the depth (`depthFor`, `DEPTH_RULES`, `depthOfCommitInput`), each dispatch's `exclude` pathspecs and `DIFF_CMD`, the transition table, the numeric-claim scan and each role's effort tier (`test/review-depth.test.ts`, `test/review-plan-cli.test.ts`).
 - `lib/review-collect.ts`: `collectCommit` (git objects only, from any checkout) and `collectLive` (the working tree), per-path lines and the base commit's registry (`test/review-collect.test.ts`).
-- `lib/review-scope.ts`, `bin/gstack-review-scope`: `classify`, `defer`, `render`, `summary` (with `fix_checks`, `dispatches`, `est_input_tokens`, `unrecorded`, `ledgers_read`); refusals are `REVIEW_SCOPE_INPUT`, `REVIEW_SCOPE_RANGE` and `REVIEW_SCOPE_LEDGER` ([troubleshooting.md](troubleshooting.md#review-scope-input)).
+- `lib/review-scope.ts`, `bin/gstack-review-scope`: `classify`, `defer`, `render`, `summary` (with `fix_checks`, `dispatches`, `est_input_tokens`, `unrecorded`, `ledgers_read`); refusals are `REVIEW_SCOPE_INPUT`, `REVIEW_SCOPE_RANGE` and `REVIEW_SCOPE_LEDGER` ([troubleshooting.md](../crew/docs/troubleshooting.md#review-scope-input)).
 - `lib/ship-policy.ts`: the `review_scope` key and its `ship: review_scope …` consequence line.
 - `review/checklist.md`: `prereg-with-results` under Gate Integrity and `test-keyboard-count-loop` under Pass 2; `crew/bin/gstack-coauthor-trailers` for the contributor-credit trailers of a rewrite.
 - `lib/ship-receipt-prose.ts`, `gstack-ship-receipt read --check-prose`: the body's quoted counters against the receipt (`RECEIPT_PROSE_MISMATCH`, [ship-policy.md](ship-policy.md#ship-receipt)).
