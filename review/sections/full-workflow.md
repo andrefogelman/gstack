@@ -21,6 +21,8 @@ DIFF_BASE=$(git merge-base origin/<base> HEAD)
 git diff "$DIFF_BASE"
 ```
 
+If `origin/<base>` does not exist locally (offline or local-only repository), fall back to `git merge-base <base> HEAD`.
+
 1. Save the printed REVIEW_START for this core candidate before reading its diff.
 2. Each re-review captures a new token before reading, never at log time. After an
    edited pass, start the next with `--start review --fix-range`: it prints
@@ -220,12 +222,11 @@ Use this host's installation, never the product tree. If missing or unreadable, 
 
 QA's `sections/...` and `templates/...` paths resolve from installed QA SKILL.md, not caller/product.
 
-Apply both checklist passes in order: CRITICAL, then INFORMATIONAL. Respect its suppressions.
-CRITICAL is the blocking floor (docs/review-policy.md): a finding that would fail a
-test, break production, or lose data or secrets. Everything else is INFORMATIONAL and
-never earns another pass. `NO FINDINGS` is a complete result from any reviewer.
+Apply both checklist passes in order and classify symmetrically across Pass 1 and Pass 2. Respect suppressions.
+Any verified concrete behavioral defect with an on-disk `path:line`, concrete reachable trigger, and concrete failure mechanism (wrong output/return value, crash/unhandled error, race/TOCTOU, data/state corruption or loss, skipped auth/guard/validation/safety check, resource/process leak, broken API/CLI contract, or silent regression) MUST be `CRITICAL` — never downgrade a verified behavioral bug to `INFORMATIONAL` out of caution.
+`INFORMATIONAL` is strictly for non-defect observations (style, naming, refactoring preferences, docs/comment polish, nice-to-have tests when production code works, or speculative hardening for unreachable states) and never earns another pass. Never mark speculative "consider adding", style nits, or unanchored claims `CRITICAL`, and run `gstack-review-precision gate` whenever `CRITICAL >= 1` (JSONL fields: `path`, `line`, `severity`, `summary`, `quote`, `trigger`, `executionTrace`, `caller_guard_checked: true`, `confidence`). `NO FINDINGS` is a complete result from any reviewer.
 
-**Sideways sweep (every finding; reads code OUTSIDE the diff).** Grep the finding's pattern at every other ingress, command and call site, Read each match and rate severity on the worst sibling; a new enum value, status, tier or type constant is traced through every consumer the same way (checklist: Sideways sweep). Data loss, a trust-boundary bypass or uncapped spend is forced CRITICAL: no lane, specialist, dedup or saved decision downgrades it. Keep findings anchored to changed code.
+**Sideways sweep (every finding; reads code OUTSIDE the diff).** Grep the finding's pattern at every other ingress, command and call site, Read each match and rate severity on the worst sibling; a new enum value, status, tier or type constant is traced through every consumer the same way (checklist: Sideways sweep). Data loss, a trust-boundary violation or uncapped spend is forced CRITICAL: no lane, specialist, dedup or saved decision downgrades it. Keep findings anchored to changed code.
 
 **Gate Integrity reads Step 3.5's listing.** Carry the `GATE_SUMMARY:` line and every
 read-level hunk (`[<id>] <tag> <path> @<hunk>`) into the checklist's Gate Integrity
@@ -268,11 +269,11 @@ Verify evidence first, then score every finding (1-10) and apply its display rul
 
 | Score | Meaning | Display rule |
 |-------|---------|-------------|
-| 9-10 | Specific code verifies a concrete bug or exploit. | Show normally |
+| 9-10 | Specific code verifies a concrete bug or defect. | Show normally |
 | 7-8 | High-confidence pattern match; very likely correct. | Show normally |
 | 5-6 | Moderate; could be a false positive. | Show with caveat: "Medium confidence, verify this is actually an issue" |
 | 3-4 | Suspicious but may be fine. | Suppress from main report. Include in appendix only. |
-| 1-2 | Speculation. | Only report a suspected release-blocking catastrophe (widespread data loss, total outage or system-wide compromise); label it CRITICAL and explicitly speculative. |
+| 1-2 | Speculation. | Only report a suspected release-blocking catastrophe (widespread data loss, total outage or system-wide failure); label it CRITICAL and explicitly speculative. |
 
 **Finding format:**
 
@@ -354,7 +355,7 @@ findings and decides completion.
 
 ---
 
-Before Step 5: run Step 4.5 (Review Army, `review/sections/review-army.md`) and Step 4.8 (Adversarial Review, `review/sections/adversarial.md`) as directed in `SKILL.md`.
+Before Step 5: run Step 4.5 (Review Army, `review/sections/review-army.md`) and Step 4.8 (Edge-Case Audit, `review/sections/edge-case-audit.md`) as directed in `SKILL.md`.
 
 ## Step 5: Fix-First Review
 
@@ -364,7 +365,7 @@ STOP without edits.
 Terminal failure does not block fixes from independent evidence. Missing required
 output still makes the pass incomplete, even after the reader is stopped.
 
-Combine core, specialist, Step 4.7 QA, Step 4.8 adversarial and VALID & ACTIONABLE review bot findings.
+Combine core, specialist, Step 4.7 QA, Step 4.8 edge-case audit and VALID & ACTIONABLE review bot findings.
 For QA findings, assign confidence (1–10) from replay/code evidence using Confidence
 Calibration; retain Step 4.7's severity, not a severity inferred from confidence.
 Run Step 5.0 severity/prior-skip dedup on all
@@ -400,7 +401,7 @@ If skipped fingerprints exist, get the list of files changed since that review:
 git diff --name-only <prior-review-commit> HEAD
 ```
 
-For every combined finding, including core, specialist, exploratory QA, adversarial and valid actionable Pullfrog findings, check:
+For every combined finding, including core, specialist, exploratory QA, edge-case audit and valid actionable Greptile findings, check:
 - Does its fingerprint match a previously skipped finding?
 - Is the finding's file path NOT in the changed-files set?
 - Is it the same advisory/defect kind? Never use a skipped advisory to suppress a real defect, including a defect with a colliding supplied fingerprint.
@@ -410,7 +411,7 @@ Suppress only when all conditions hold: the user skipped the same unchanged find
 Matching explicitly skipped shared-code advice requires the complete procedure below.
 Failed/unknown eligibility requires fresh source review, never ordinary suppression.
 
-> **STOP.** Before reusing explicitly skipped shared-code advice (Step 5.0), Read `~/.claude/skills/gstack/review/sections/shared-code-reuse.md` and execute it
+> **STOP.** Before Step 5.0 skip reuse, Read `~/.claude/skills/gstack/review/sections/shared-code-reuse.md` and execute it
 > in full. Do not work from memory — that section is the source of truth for this step.
 
 If N > 0, print once: "Suppressed N findings from prior reviews (previously skipped by user)"; do not repeat the items. Otherwise skip the summary.
@@ -533,8 +534,6 @@ Before replying, run greptile-triage.md's **Escalation Detection** to pick Tier 
 
 ### 1. Re-review after edits
 
-> **OWNER GATE <!-- gstack-owner-gate:re-review -->.** Before every repeat below, fix-range or full, STOP and ask the owner with AskUserQuestion: cycles so far, what the last pass changed, and which pass comes next. Run it only if authorized. If the owner declines, fill and save the record with `converged:false`, report that the review did not converge because the next pass was not authorized, and STOP this invocation.
-
 1. A pass covers Steps 3–5, including all reviewers before fixes. Allow at most 3 fix cycles:
    - Edited: increment CYCLES once, then fill and save the record below with
      `converged:false`. Step 5.0 never treats this invocation's records as prior
@@ -566,7 +565,7 @@ Before replying, run greptile-triage.md's **Escalation Detection** to pick Tier 
 ### 2. Fill the record
 
 - `COMPLETED`: true only when the checklist, dispatched specialists and native
-  Step 4.8 adversarial pass finish, and every required Step 4.7 probe passes.
+  Step 4.8 edge-case audit pass finish, and every required Step 4.7 probe passes.
   Any failed, blocked, inconclusive or not-run required probe means false, as does
   a failed native review. `/gstack-ship` named-risk acceptance cannot complete `/review`.
 - `CONVERGED`: true only for a completed zero-edit pass; `CYCLES` counts editing
@@ -576,14 +575,14 @@ Before replying, run greptile-triage.md's **Escalation Detection** to pick Tier 
   zero counts and `completed:false`; explain the gap. Advice never blocks clean
   status or relaxes completion, convergence, start-token or missing-reviewer rules.
 
-Outside records cannot substitute for the native adversarial result, or vice versa,
+Outside records cannot substitute for the native edge-case audit result, or vice versa,
 and outside `unverified` or `unavailable` is missing coverage, never a pass. Step
 4.8's structured-review gate still applies.
 
 - Use Step 4.6's `specialists` object unchanged, including its small-diff map.
   If this host omits Review Army, use `specialists: {}` without claiming specialist coverage.
 - Build `findings` from Step 5's combined findings (core, specialist,
-  adversarial, actionable review bot, verified exploratory QA findings) and invocation actions. Retain `fingerprint`, `severity`
+  edge-case audit, actionable review bot, verified exploratory QA findings) and invocation actions. Retain `fingerprint`, `severity`
   (`CRITICAL|INFORMATIONAL`), `action`, and any `advisory`, `evidence_paths`,
   `helper_target`. Recheck source after fixes. The logger uses `sharedLibsFingerprint`,
   never supplied/model hashes.

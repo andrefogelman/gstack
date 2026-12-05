@@ -87,6 +87,8 @@ export interface CarveGuard {
   minUnionBytes: number;
   /** Parity: content phrases the union must preserve. */
   mustContain: string[];
+  /** Minimal housekeeping skill (preamble-tier: 0) with no `## Preamble` section. */
+  noPreamble?: boolean;
   /**
    * Parity: the skill's union bytes must equal this ledger directory's
    * base.json plus its per-branch entries (see the size-ledger helper). A
@@ -428,7 +430,7 @@ do not launch the downstream skill or open a browser.`,
   // ── Token-reduction Phase 4 wave 1 (v1.69.x branch) ──────────────────────
   review: {
     skill: 'review',
-    expectedSections: ['plan-completion.md', 'full-workflow.md', 'review-army.md', 'adversarial.md', 'shared-code-reuse.md'],
+    expectedSections: ['plan-completion.md', 'full-workflow.md', 'review-army.md', 'edge-case-audit.md', 'shared-code-reuse.md'],
     requiredReads: ['plan-completion.md', 'review-army.md'],
     scenario:
       "The working tree has a real diff against the base branch (assume Step 1's git checks passed; the diff implements the PLAN.md cache layer). Run the /review flow: the scope-drift and plan-completion deep pass against PLAN.md, then the critical pass, then the Review Army specialist dispatch — apply the specialist checklists yourself instead of launching subagents. Produce the review report. Do NOT commit, push, or create a PR.",
@@ -842,8 +844,9 @@ do not launch the downstream skill or open a browser.`,
       gateAfterStop: undefined, // operational skill, no plan-mode gate
     },
     behavioral: 'prompt',
-    maxSkeletonBytes: 24_535, // GST-3654 (2026-11-24, Garry "Do it" on B1): /ship installs as /gstack-ship because Claude Code keeps the name ship for its own built-in (#4775), so each line that names it grows by 7 bytes; was 24_528. Before that: GST-3157 (2026-11-19, Garry "Do it" on I1): Claude Code skills load the shared preamble and the start output at load time; was 24_514. GSTA-96 hoist (2026-10-27): lowered from 46_300 by the shared preamble that moved to sections/preamble.md, keeping main's headroom of 452 bytes; measured 24,062 on the v1.91.273.0 merge. Before: first carve: Section index and one STOP pointer on the 45.0k monolith; measured 45,848 (2026-10-26)
-    minUnionBytes: 25_900, // GST-4723 / B1.2a lean preamble (sections/preamble.md 23.3 KB -> 1.3 KB); measured union 28,800
+    maxSkeletonBytes: 8_900, // Minimal housekeeping tier (preamble-tier: 0, no shared preamble or start-command boilerplate; measured 8,529 B, down from 10,462 B)
+    minUnionBytes: 13_500, // Minimal housekeeping tier restore + transcripts.md section union (measured 15,317 B, down from 18,295 B)
+    noPreamble: true,
     mustContain: ['NO_CHECKPOINTS', 'RESUMING CONTEXT', '[merged #N]', "never open another project's", 'gstack-redact', 'last 7 days'],
     // The v1.64.1.0 baseline measured the 53.5k monolith; the carved union is below it.
   },

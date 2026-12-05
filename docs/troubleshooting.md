@@ -76,6 +76,8 @@ types into that element; bare `browse type <text>` types into whatever has focus
 
 **Never use plan mode?** `gstack-config set plan_mode_preamble off` leaves the "Plan Mode Safe Operations" and "Skill Invocation During Plan Mode" sections (about 1.6 KB per skill) out of every installed skill on the next `./setup` run; the command prints the exact `./setup --refresh-registered` line that applies it. Claude Code then serves a render under `~/.gstack/render/claude` instead of the committed files. Commands marked "PLAN MODE EXCEPTION — ALWAYS RUN" keep their marker. `gstack-config set plan_mode_preamble on` (the default) and another `./setup` bring the sections back. It matters for Claude Code, Copilot and OpenCode: hosts without plan mode (Codex and others) never carry these sections.
 
+**Don't want gstack writing learnings to `~/.gstack`?** `gstack-config set operational_learnings off` stops operational and automatic learning writes right away (explicit user-stated non-operational `/learn` entries still work) and leaves the "Operational Self-Improvement" and "Capture Learnings" sections out of rendered skills on the next `./setup` run (persisting across `/gstack-upgrade`). `gstack-config set operational_learnings on` (the default) and another `./setup` turn them back on.
+
 **Want namespaced commands?** `cd ~/.claude/skills/gstack && ./setup --prefix` — switches from `/qa` to `/gstack-qa`. Useful if you run other skill packs alongside gstack.
 
 **Codex says "Skipped loading skill(s) due to invalid SKILL.md"?** Your Codex skill descriptions are stale. `${CODEX_HOME:-~/.codex}/skills/gstack` is a runtime directory, not the checkout: `./setup --status` shows the Codex row's source checkout. Fix: `cd <that source> && git pull && ./setup --host codex` — for a repo-local install, run it from inside the project.
@@ -707,9 +709,9 @@ setup stopped before downloading anything.
 
 **What is kept.** Nothing was downloaded, unpacked, or changed.
 
-**Fix.** Install the named tool (for example `sudo apt-get install -y unzip`
-or `brew install unzip`), or install Bun manually from https://bun.sh, then
-re-run `./setup --yes`.
+**Fix.** Install the named tool (for example `sudo apt-get install -y unzip`,
+`sudo zypper install -y unzip`, or `brew install unzip`), or install Bun
+manually from https://bun.sh, then re-run `./setup --yes`.
 
 **Expected result.** All preflight tools resolve on `PATH` and setup
 downloads, verifies, and links Bun.
@@ -2792,7 +2794,8 @@ defaults, or set models the picked provider and your key can use.
 
 **What is kept.** Nothing was sent or spent.
 
-**Fix.** Get a free Gemini key at https://aistudio.google.com/apikey, then
+**Fix.** Create a Gemini key at https://aistudio.google.com/apikey and turn on
+billing for its Google Cloud project (Gemini image models have no free tier), then
 `export GEMINI_API_KEY=<key>` or `printf %s "$KEY" | $D setup --provider gemini --key-stdin`.
 
 **Expected result.** The next design command prints `Using Gemini key from ...`.
@@ -2827,8 +2830,10 @@ key's project. To use OpenAI instead: `export GSTACK_DESIGN_PROVIDER=openai`.
 <a id="design-gemini-quota"></a>
 ### `Gemini API error (429 ...): ... no image quota left today`
 
-**Meaning.** The key's daily quota for the model is used up, or the key is on a
-free tier with no quota for image models. `$D` does not retry this; a
+**Meaning.** The key's daily quota for the model is used up, or the key has no
+billing. Google lists no free tier for any Gemini image model, so a key without
+billing gets a 429 with `limit: 0` on its first image request; `$D` then says
+`Gemini image models have no free tier`. `$D` does not retry this; a
 short-term 429 is retried after Google's suggested delay.
 
 **Fix.** Enable billing for the key in Google AI Studio, wait for the daily
@@ -3800,6 +3805,70 @@ These codes come from `bin/gstack-e2e-receipt` (`lib/e2e-receipt.ts`, `lib/e2e-r
 <a id="e2e-log-oversize"></a>
 ### `E2E_LOG_OVERSIZE`
 **Meaning.** Captured suite output exceeded the bounded secret-scan byte limit and could not be safely verified (exit 4). **Fix.** Reduce verbose debug logging in the E2E suite so stdout/stderr stays within the bounded scan limit, then rerun.
+
+## CI audit codes
+
+These codes come from `bin/gstack-ci-audit` (`lib/ci-audit/*`). See [docs/ci-audit.md](ci-audit.md) for usage and exit-code details.
+
+<a id="ci-audit-usage"></a>
+### `CI_AUDIT_USAGE`
+**Meaning.** Invalid CLI arguments or unknown flag passed to `gstack-ci-audit` (exit 2). **Fix.** Run `gstack-ci-audit --help` to view supported subcommands and options.
+
+<a id="ci-audit-config-invalid"></a>
+### `CI_AUDIT_CONFIG_INVALID`
+**Meaning.** `.gstack/ci-audit.json` failed schema validation, had an unsupported `schema_version`, or included disallowed keys (exit 2). **Fix.** Fix the reported field or run `gstack-ci-audit init-config` to write a valid schema v1 file.
+
+<a id="ci-audit-csv-invalid"></a>
+### `CI_AUDIT_CSV_INVALID`
+**Meaning.** A supplied provider billing CSV could not be parsed or missed required columns (exit 2). **Fix.** Export a fresh usage or invoice CSV from the provider console and confirm its header row.
+
+<a id="ci-audit-csv-period-mismatch"></a>
+### `CI_AUDIT_CSV_PERIOD_MISMATCH`
+**Meaning.** The requested audit date window does not overlap the dates inside the supplied billing CSV (exit 2). **Fix.** Omit explicit date flags so the window aligns to the CSV automatically, or supply a CSV for that period.
+
+<a id="ci-audit-base-ref-missing"></a>
+### `CI_AUDIT_BASE_REF_MISSING`
+**Meaning.** `gstack-ci-audit diff` could not resolve its `--base` git ref, commonly in a depth-1 shallow CI checkout (exit 2). **Fix.** Run `git fetch --no-tags --depth=1 origin refs/heads/<branch>:refs/remotes/origin/<branch>` and rerun.
+
+<a id="ci-audit-unsafe-output-path"></a>
+### `CI_AUDIT_UNSAFE_OUTPUT_PATH`
+**Meaning.** The output or config path escaped the allowed directory, crossed a symlink, or pointed to a non-regular file (exit 2). **Fix.** Write reports inside the repository or an owned private directory without symlinks.
+
+<a id="ci-audit-run-unavailable"></a>
+### `CI_AUDIT_RUN_UNAVAILABLE`
+**Meaning.** Live GitHub Actions runtime analysis (`run` / `cache`) is not available in this offline-first build (exit 2). **Fix.** Run `gstack-ci-audit static` or `gstack-ci-audit diff --base <ref>` offline, or upgrade gstack when runtime support is available.
+
+<a id="ci-audit-gh-missing"></a>
+### `CI_AUDIT_GH_MISSING`
+**Meaning.** Neither `gh` nor `GH_TOKEN` is available for GitHub API requests (exit 3). **Fix.** Install `gh` and authenticate with `gh auth login`, or export `GH_TOKEN`.
+
+<a id="ci-audit-gh-unauthenticated"></a>
+### `CI_AUDIT_GH_UNAUTHENTICATED`
+**Meaning.** GitHub API credentials are missing or rejected (exit 3). **Fix.** Run `gh auth login` or `export GH_TOKEN=...` with read-only `actions` and `contents` access.
+
+<a id="ci-audit-repo-not-found"></a>
+### `CI_AUDIT_REPO_NOT_FOUND`
+**Meaning.** The target repository was not found or the token lacks read access (exit 3). **Fix.** Check the `owner/repo` name and grant the token `actions: read` and `contents: read`.
+
+<a id="ci-audit-rate-limit-low"></a>
+### `CI_AUDIT_RATE_LIMIT_LOW`
+**Meaning.** Remaining GitHub API quota is below the calls planned for this audit (exit 3). **Fix.** Wait for rate-limit reset, shorten the date window, or reduce `--max-job-calls`.
+
+<a id="ci-audit-gh-api-error"></a>
+### `CI_AUDIT_GH_API_ERROR`
+**Meaning.** The GitHub API returned an error during collection (exit 3). **Fix.** Check the HTTP status and `X-GitHub-Request-Id` printed on stderr, verify scopes, and rerun.
+
+<a id="ci-audit-truncated"></a>
+### `CI_AUDIT_TRUNCATED`
+**Meaning.** History collection reached a call limit, deadline, or unsplittable 1-second burst so coverage is incomplete (exit 4). **Fix.** Raise `--max-list-calls`, `--max-job-calls`, or `--deadline-s`, or pass `--allow-partial` to accept a lower-bound report.
+
+<a id="ci-audit-incomplete"></a>
+### `CI_AUDIT_INCOMPLETE`
+**Meaning.** Zero workflows could be parsed or a requested input source failed (exit 4). **Fix.** Repair the YAML syntax, size, or anchor errors printed on stderr, or pass `--allow-partial` if partial output is intended.
+
+<a id="ci-audit-internal"></a>
+### `CI_AUDIT_INTERNAL`
+**Meaning.** An unexpected internal error occurred; a redacted stack trace was saved under `$GSTACK_STATE_ROOT/projects/<slug>/ci-audit/error-*.log` (exit 70). **Fix.** Inspect the redacted trace log path on stderr and report the issue if reproducible.
 
 ## Uninstall
 

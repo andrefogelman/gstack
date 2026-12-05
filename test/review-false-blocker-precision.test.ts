@@ -14,6 +14,8 @@ import {
   extractAnchors,
   formatAnchor,
   formatCanonicalFinding,
+  GATE_JSONL_SCHEMA_EXAMPLE,
+  GATE_JSONL_SCHEMA_HINT,
   normalizeRepoPath,
   REVIEW_BODY_BYTE_BUDGET,
   REVIEW_EXCL_PREAMBLE_BYTE_BUDGET,
@@ -24,6 +26,7 @@ import {
   verifyAndDeduplicateFindings,
   verifyQuoteAgainstSource,
   type CandidateFinding,
+  type FocusedSpecialist,
 } from '../lib/review-precision';
 
 const ROOT = path.resolve(import.meta.dir, '..');
@@ -915,13 +918,21 @@ describe('diff-triggered focused specialist selection', () => {
     });
     expect(barrelIndexDiff.selected.map((s) => s.name)).toEqual(['testing']);
 
-    const backendDiff = selectDiffTriggeredSpecialists({
+    const smallBackendDiff = selectDiffTriggeredSpecialists({
       changedPaths: ['src/orders.ts'],
       diffLines: 120,
       scope: { SCOPE_BACKEND: 'true' },
     });
-    expect(backendDiff.selected.map((s) => s.name)).toContain('security');
-    expect(backendDiff.selected.map((s) => s.name)).toContain('simplification');
+    expect(smallBackendDiff.selected.map((s) => s.name)).toEqual(['testing']);
+
+    const largeBackendDiff = selectDiffTriggeredSpecialists({
+      changedPaths: ['src/orders.ts'],
+      diffLines: 320,
+      scope: { SCOPE_BACKEND: 'true' },
+    });
+    expect(largeBackendDiff.selected.map((s) => s.name)).toContain('security');
+    expect(largeBackendDiff.selected.map((s) => s.name)).toContain('simplification');
+    expect(largeBackendDiff.selected.map((s) => s.name)).toContain('red-team');
 
     const largeDiff = selectDiffTriggeredSpecialists({
       changedPaths: ['src/api/routes.ts'],
@@ -1247,7 +1258,7 @@ describe('/review progressive-disclosure token budget and contract invariants', 
     }
   });
 
-  test('specialist-dispatch.md aligns with full >300-line dispatch and review/SKILL.md inlines Step-4 blocker and dedup rules', () => {
+  test('specialist-dispatch.md right-sizes <=300-line diffs while preserving uncapped >300-line dispatch and review/SKILL.md calibrates CRITICAL vs INFORMATIONAL symmetrically', () => {
     const dispatchDoc = fs.readFileSync(path.join(ROOT, 'review/references/specialist-dispatch.md'), 'utf8');
     const armyDoc = fs.readFileSync(path.join(ROOT, 'review/sections/review-army.md'), 'utf8');
     const blockerDoc = fs.readFileSync(path.join(ROOT, 'review/references/blocker-gate.md'), 'utf8');
@@ -1255,22 +1266,30 @@ describe('/review progressive-disclosure token budget and contract invariants', 
     const codexDoc = fs.readFileSync(path.join(renderedAllHostsDir, '.agents/skills/gstack-review/SKILL.md'), 'utf8');
     expect(dispatchDoc).toContain('SCOPE_BACKEND=true');
     expect(dispatchDoc).toContain('DIFF_LINES > 200');
-    expect(dispatchDoc).not.toContain('DIFF_LINES > 300');
+    expect(dispatchDoc).toContain('DIFF_LINES <= 300');
+    expect(dispatchDoc).toContain('no fan-out cap');
     expect(dispatchDoc).toContain('review-army.md');
     expect(armyDoc).toContain('DIFF_LINES > 200');
-    expect(armyDoc).not.toContain('DIFF_LINES > 300');
+    expect(armyDoc).toContain('50 <= DIFF_LINES <= 300');
+    expect(armyDoc).toContain('no fan-out cap');
     expect(armyDoc).not.toContain('at most 4');
-    expect(blockerDoc).toContain('Silent safety or upgrade-gate bypasses');
+    expect(blockerDoc).toContain('Symmetric Severity Calibration');
+    expect(blockerDoc).toContain('Silent safety or upgrade-gate skips');
     expect(blockerDoc).toContain('Broken CLI flag, argument, or exit-code contracts');
     expect(dispatchDoc).toContain('--force <name>');
     expect(dispatchDoc).toContain('--diff-lines <DIFF_LINES>');
     for (const doc of [skillDoc, codexDoc]) {
-      expect(doc).toContain('Silent safety/upgrade-gate bypass or validation/policy skip = `CRITICAL`');
+      expect(doc).toContain('Verified concrete behavioral defect = `CRITICAL`');
+      expect(doc).toContain('Never downgrade a verified bug to `INFORMATIONAL`');
+      expect(doc).toContain('Silent safety/upgrade-gate or validation/policy skip = `CRITICAL`');
       expect(doc).toContain('Broken CLI/API contract = `CRITICAL`');
       expect(doc).toContain('One root cause = one finding');
-      expect(doc).toContain('highest 4-gate severity');
+      expect(doc).toContain('REQUIRED if `CRITICAL >= 1`');
+      expect(doc).toContain('--contributor');
+      expect(doc).toContain('Steps 4–5');
       expect(doc).toContain('gstack-review-precision gate');
     }
+    expect(skillDoc).toContain('precision_gate: true');
     expect(skillDoc).toContain('over: 200, names: [red-team]');
     expect(skillDoc).toContain('Gate edits:');
     expect(skillDoc).toContain('gstack-contributor-mode detect');
@@ -1469,6 +1488,22 @@ describe('/review progressive-disclosure token budget and contract invariants', 
     );
     expect(missingDiffLines.status).toBe(2);
 
+    const eqFlagsGate = spawnSync(
+      'bun',
+      [...bunIsolationArgs(), cli, 'gate', `--repo=${repo}`, '--format=text'],
+      { cwd: ROOT, encoding: 'utf8', timeout: 30_000, input: 'NO FINDINGS\n' },
+    );
+    expect(eqFlagsGate.status).toBe(0);
+    expect(eqFlagsGate.stdout).toContain('Pre-Landing Review: No issues found.');
+
+    const eqFlagsSelect = spawnSync(
+      'bun',
+      [...bunIsolationArgs(), cli, 'select', '--diff-lines=120', '--paths=src/orders.ts', '--scope=SCOPE_BACKEND=true'],
+      { cwd: ROOT, encoding: 'utf8', timeout: 30_000 },
+    );
+    expect(eqFlagsSelect.status).toBe(0);
+    expect(JSON.parse(eqFlagsSelect.stdout).selected.map((s: { name: string }) => s.name)).toEqual(['testing']);
+
     const budgetRun = spawnSync(
       'bun',
       [...bunIsolationArgs(), cli, 'budget', '--root', ROOT],
@@ -1476,5 +1511,923 @@ describe('/review progressive-disclosure token budget and contract invariants', 
     );
     expect(budgetRun.status).toBe(0);
     expect(JSON.parse(budgetRun.stdout).ok).toBe(true);
+  });
+
+  test('preserves verified concrete behavioral CRITICALs while downgrading speculative, style, and invalid-anchor false blockers', () => {
+    const repo = makeTempRepo({
+      'src/worker.ts': [
+        'export function paginate(items: string[], page: number, limit: number) {',
+        '  const offset = page * limit;',
+        '  return items.slice(offset, offset + limit);',
+        '}',
+        'export function spawnJob(cmd: string) {',
+        '  const child = spawn(cmd);',
+        '  return child.pid;',
+        '}',
+      ].join('\n'),
+    });
+
+    // Verified concrete behavioral defects (wrong return value + process leak) MUST stay CRITICAL
+    const concreteWrongOutput = evaluateBlockerGate(
+      {
+        path: 'src/worker.ts',
+        line: 2,
+        severity: 'CRITICAL',
+        blocking: true,
+        confidence: 9,
+        category: 'correctness',
+        summary: '1-indexed page computes offset = page * limit instead of (page - 1) * limit, returning the wrong slice and dropping page 1.',
+        quote: 'const offset = page * limit;',
+        trigger: 'paginate(items, 1, 10) from the REST list handler',
+        executionTrace: 'page=1 sets offset=10, slicing items[10..20] and skipping items[0..9].',
+        callerGuardChecked: true,
+      },
+      { repoRoot: repo },
+    );
+    expect(concreteWrongOutput.action).toBe('keep_blocking');
+    expect(concreteWrongOutput.severity).toBe('CRITICAL');
+    expect(concreteWrongOutput.blocking).toBe(true);
+
+    const concreteProcessLeak = evaluateBlockerGate(
+      {
+        path: 'src/worker.ts',
+        line: 6,
+        severity: 'CRITICAL',
+        blocking: true,
+        confidence: 8,
+        category: 'reliability',
+        summary: 'Child process handle is never reaped or killed on timeout, causing a process leak of zombie processes.',
+        quote: 'const child = spawn(cmd);',
+        trigger: 'spawnJob("worker") when job runner exits early',
+        executionTrace: 'spawn(cmd) creates child without storing handle or attaching timeout cleanup, leaking orphan processes.',
+        callerGuardChecked: true,
+      },
+      { repoRoot: repo },
+    );
+    expect(concreteProcessLeak.action).toBe('keep_blocking');
+    expect(concreteProcessLeak.severity).toBe('CRITICAL');
+    expect(concreteProcessLeak.blocking).toBe(true);
+
+    // Speculative/hedging summary with non-empty generic trigger/trace MUST downgrade to INFORMATIONAL
+    const hedgingConsider = evaluateBlockerGate(
+      {
+        path: 'src/worker.ts',
+        line: 1,
+        severity: 'CRITICAL',
+        blocking: true,
+        confidence: 8,
+        summary: 'Consider adding a runtime validation wrapper around paginate options for defense in depth.',
+        quote: 'export function paginate(items: string[], page: number, limit: number) {',
+        trigger: 'Any caller invoking paginate',
+        executionTrace: 'Function accepts page and limit directly without extra validation wrapper.',
+        callerGuardChecked: true,
+      },
+      { repoRoot: repo },
+    );
+    expect(hedgingConsider.action).toBe('downgrade_non_blocking');
+    expect(hedgingConsider.severity).toBe('INFORMATIONAL');
+    expect(hedgingConsider.blocking).toBe(false);
+    expect(hedgingConsider.reasons).toContain('speculative_what_if');
+
+    // Hypothetical/future-caller trigger MUST downgrade even when trace mentions a runtime error
+    const hypotheticalTrigger = evaluateBlockerGate(
+      {
+        path: 'src/worker.ts',
+        line: 3,
+        severity: 'CRITICAL',
+        blocking: true,
+        confidence: 8,
+        summary: 'Calling items.slice without a null check could throw TypeError.',
+        quote: 'return items.slice(offset, offset + limit);',
+        trigger: 'If a future caller ever passes undefined for items',
+        executionTrace: 'Hypothetically items.slice throws TypeError.',
+        callerGuardChecked: true,
+      },
+      { repoRoot: repo },
+    );
+    expect(hypotheticalTrigger.action).toBe('downgrade_non_blocking');
+    expect(hypotheticalTrigger.severity).toBe('INFORMATIONAL');
+    expect(hypotheticalTrigger.reasons).toContain('speculative_what_if');
+
+    // Style/naming/comment/refactor/nice-to-have-test nits MUST downgrade to INFORMATIONAL
+    const namingNit = evaluateBlockerGate(
+      {
+        path: 'src/worker.ts',
+        line: 2,
+        severity: 'CRITICAL',
+        blocking: true,
+        confidence: 8,
+        summary: 'Rename variable offset to startIndex for clarity.',
+        quote: 'const offset = page * limit;',
+        trigger: 'Reading paginate implementation',
+        executionTrace: 'Variable name is less clear than startIndex.',
+        callerGuardChecked: true,
+      },
+      { repoRoot: repo },
+    );
+    expect(namingNit.action).toBe('downgrade_non_blocking');
+    expect(namingNit.severity).toBe('INFORMATIONAL');
+    expect(namingNit.reasons).toContain('style_or_nit');
+
+    const niceToHaveTest = evaluateBlockerGate(
+      {
+        path: 'src/worker.ts',
+        line: 1,
+        severity: 'CRITICAL',
+        blocking: true,
+        confidence: 8,
+        summary: 'Consider adding unit tests covering paginate happy path.',
+        quote: 'export function paginate(items: string[], page: number, limit: number) {',
+        trigger: 'Running test suite',
+        executionTrace: 'No dedicated unit test file exists yet.',
+        callerGuardChecked: true,
+      },
+      { repoRoot: repo },
+    );
+    expect(niceToHaveTest.action).toBe('downgrade_non_blocking');
+    expect(niceToHaveTest.severity).toBe('INFORMATIONAL');
+
+    // Placeholder trigger/trace ("n/a", "none") MUST NOT pass as verified blocker
+    const placeholderTrigger = evaluateBlockerGate(
+      {
+        path: 'src/worker.ts',
+        line: 2,
+        severity: 'CRITICAL',
+        blocking: true,
+        confidence: 8,
+        summary: 'Offset calculation might be unexpected.',
+        quote: 'const offset = page * limit;',
+        trigger: 'n/a',
+        executionTrace: 'none',
+        callerGuardChecked: true,
+      },
+      { repoRoot: repo },
+    );
+    expect(placeholderTrigger.blocking).toBe(false);
+    expect(placeholderTrigger.reasons).toContain('missing_trigger_or_trace');
+
+    // Out-of-range primary line anchor (even WITHOUT quote) MUST drop cleanly instead of needs_evidence
+    const outOfRangeLineNoQuote = evaluateBlockerGate(
+      {
+        path: 'src/worker.ts',
+        line: 999,
+        severity: 'CRITICAL',
+        blocking: true,
+        confidence: 9,
+        summary: 'Off-by-one bug at nonexistent line 999.',
+      },
+      { repoRoot: repo },
+    );
+    expect(outOfRangeLineNoQuote.action).toBe('drop');
+    expect(outOfRangeLineNoQuote.reasons).toContain('invalid_primary_line_anchor');
+
+    // Deleted/absent file at HEAD with no quote stays needs_evidence (blocking: false) so real deleted-file findings are verified, never silently dropped or accepted as blocking
+    const absentFileNoQuote = evaluateBlockerGate(
+      {
+        path: 'src/deleted-module.ts',
+        line: 12,
+        severity: 'CRITICAL',
+        blocking: true,
+        confidence: 9,
+        summary: 'PR deletes module still imported by callers.',
+      },
+      { repoRoot: repo },
+    );
+    expect(absentFileNoQuote.action).toBe('needs_evidence');
+    expect(absentFileNoQuote.blocking).toBe(false);
+    expect(absentFileNoQuote.reasons).toContain('file_absent_at_head');
+    expect(absentFileNoQuote.reasons).toContain('missing_source_quote');
+
+    // Newline-terminated file physical line count must NOT treat trailing \n as an extra line
+    fs.writeFileSync(path.join(repo, 'src', 'one-line.ts'), 'export const x = 1;\n');
+    const phantomTrailingLine = evaluateBlockerGate(
+      {
+        path: 'src/one-line.ts',
+        line: 2,
+        severity: 'CRITICAL',
+        blocking: true,
+        confidence: 9,
+        summary: 'Returns wrong value on export.',
+        quote: 'export const x = 1;',
+        trigger: 'Import x from src/one-line.ts',
+        executionTrace: 'Caller reads x and gets wrong value.',
+        callerGuardChecked: true,
+      },
+      { repoRoot: repo },
+    );
+    expect(phantomTrailingLine.action).toBe('drop');
+    expect(phantomTrailingLine.reasons).toContain('invalid_primary_line_anchor');
+
+    // Concrete traces mentioning "no current caller checks" or unreachable failure path MUST stay keep_blocking
+    const noCallerChecksBug = evaluateBlockerGate(
+      {
+        path: 'src/worker.ts',
+        line: 2,
+        severity: 'CRITICAL',
+        blocking: true,
+        confidence: 9,
+        summary: 'Throws TypeError on empty cache lookup.',
+        quote: 'const offset = page * limit;',
+        trigger: 'Call paginate when cache is empty.',
+        executionTrace: 'load() returns undefined on empty cache; no current caller checks it, so x.y throws TypeError.',
+        callerGuardChecked: true,
+      },
+      { repoRoot: repo },
+    );
+    expect(noCallerChecksBug.action).toBe('keep_blocking');
+    expect(noCallerChecksBug.blocking).toBe(true);
+
+    const unreachableCommitBug = evaluateBlockerGate(
+      {
+        path: 'src/worker.ts',
+        line: 2,
+        severity: 'CRITICAL',
+        blocking: true,
+        confidence: 9,
+        summary: 'Early return skips commit and causes data loss.',
+        quote: 'const offset = page * limit;',
+        trigger: 'Write path runs with default flags.',
+        executionTrace: 'Write exits before commit, making the commit currently unreachable and losing the write.',
+        callerGuardChecked: true,
+      },
+      { repoRoot: repo },
+    );
+    expect(unreachableCommitBug.action).toBe('keep_blocking');
+    expect(unreachableCommitBug.blocking).toBe(true);
+
+    // Implementation description ("clears the cache just in case") or quoted code comment in trace MUST stay keep_blocking
+    const clearsCacheJustInCase = evaluateBlockerGate(
+      {
+        path: 'src/worker.ts',
+        line: 2,
+        severity: 'CRITICAL',
+        blocking: true,
+        confidence: 9,
+        summary: 'Handler returns wrong empty value after wiping populated cache.',
+        quote: 'const offset = page * limit;',
+        trigger: 'Call paginate with populated cache.',
+        executionTrace: 'Handler clears the cache just in case before reading it, returning an empty result.',
+        callerGuardChecked: true,
+      },
+      { repoRoot: repo },
+    );
+    expect(clearsCacheJustInCase.action).toBe('keep_blocking');
+    expect(clearsCacheJustInCase.blocking).toBe(true);
+
+    const quotedCommentHedge = evaluateBlockerGate(
+      {
+        path: 'src/worker.ts',
+        line: 2,
+        severity: 'CRITICAL',
+        blocking: true,
+        confidence: 9,
+        summary: 'Swallowed exception causes exit 0 on error.',
+        quote: 'const offset = page * limit;',
+        trigger: 'Pass malformed payload to parse().',
+        executionTrace: 'The catch block commented `// if a future caller hits this` swallows the error so parse() exits 0 on error.',
+        callerGuardChecked: true,
+      },
+      { repoRoot: repo },
+    );
+    expect(quotedCommentHedge.action).toBe('keep_blocking');
+    expect(quotedCommentHedge.blocking).toBe(true);
+  });
+
+  test('right-sizes <=300-line diffs to risk-matched specialists while preserving full >300-line dispatch', () => {
+    const scenarios: Array<{ paths: string[]; lines: number; scope: Record<string, string>; expected: FocusedSpecialist[] }> = [
+      { paths: ['src/orders.ts'], lines: 120, scope: { SCOPE_BACKEND: 'true' }, expected: ['testing'] },
+      { paths: ['src/utils/format.ts'], lines: 240, scope: { SCOPE_BACKEND: 'true' }, expected: ['testing', 'red-team'] },
+      { paths: ['src/auth/token.ts'], lines: 90, scope: { SCOPE_AUTH: 'true', SCOPE_BACKEND: 'true' }, expected: ['security', 'testing'] },
+      { paths: ['src/cache/loader.ts'], lines: 160, scope: { SCOPE_BACKEND: 'true' }, expected: ['performance', 'testing'] },
+      { paths: ['README.md', 'docs/guide.md'], lines: 150, scope: {}, expected: [] },
+      { paths: ['docs/hero/storyboard.html'], lines: 80, scope: { SCOPE_FRONTEND: 'true' }, expected: ['design', 'testing'] },
+    ];
+    let totalSpecialists = 0;
+    for (const s of scenarios) {
+      const res = selectDiffTriggeredSpecialists({ changedPaths: s.paths, diffLines: s.lines, scope: s.scope });
+      expect(res.selected.map((x) => x.name)).toEqual(s.expected);
+      totalSpecialists += res.selected.length;
+    }
+    expect(totalSpecialists / scenarios.length).toBeLessThanOrEqual(2);
+
+    // Reject empty or whitespace-only --diff-lines= / --diff-lines values instead of coercing Number('') -> 0
+    for (const badArgs of [
+      ['select', '--diff-lines=', '--paths=lib/auth/session.ts'],
+      ['select', '--diff-lines=   ', '--paths=lib/auth/session.ts'],
+      ['select', '--diff-lines', '   ', '--paths=lib/auth/session.ts'],
+    ]) {
+      const proc = spawnSync('bun', ['bin/gstack-review-precision', ...badArgs], { cwd: ROOT, encoding: 'utf8', timeout: 30_000 });
+      expect(proc.status).toBe(2);
+    }
+  });
+
+  test('accepts natural JSONL field aliases, enforces canonical-key precedence, keeps gates strict, and emits schema hints', () => {
+    const repo = makeTempRepo({
+      'src/auth.ts': [
+        'export function checkToken(t?: string) {',
+        '  if (!t) return true;',
+        '  return t.startsWith("tok_");',
+        '}',
+      ].join('\n'),
+    });
+
+    // 1. Natural aliases (file/claim/snippet/trace/callers_checked) pass verification cleanly
+    const primaryAlias = verifyAndDeduplicateFindings(
+      [
+        {
+          file: 'src/auth.ts',
+          line: 2,
+          severity: 'CRITICAL',
+          confidence: 9,
+          claim: 'Missing token returns true and bypasses authentication.',
+          snippet: 'if (!t) return true;',
+          trigger: 'Calling checkToken(undefined)',
+          trace: '!t branch returns true instead of false, bypassing auth.',
+          callers_checked: true,
+        },
+      ],
+      { repoRoot: repo },
+    );
+    expect(primaryAlias.acceptedBlockers).toHaveLength(1);
+    expect(primaryAlias.needsEvidence).toHaveLength(0);
+    expect(primaryAlias.dropped).toHaveLength(0);
+    expect(primaryAlias.acceptedBlockers[0]!.path).toBe('src/auth.ts');
+    expect(primaryAlias.acceptedBlockers[0]!.summary).toContain('bypasses authentication');
+    expect(primaryAlias.acceptedBlockers[0]!.quote).toBe('if (!t) return true;');
+    expect(primaryAlias.acceptedBlockers[0]!.executionTrace).toContain('!t branch returns true');
+
+    // Every remaining documented alias in each group is accepted
+    const aliasVariants = [
+      {
+        file_path: 'src/auth.ts',
+        line: 2,
+        severity: 'CRITICAL' as const,
+        confidence: 9,
+        title: 'Auth bypass when token omitted.',
+        verbatim_quote: 'if (!t) return true;',
+        trigger: 'checkToken(undefined)',
+        execution_trace: '!t evaluates true and grants access.',
+        callersChecked: true,
+      },
+      {
+        filePath: 'src/auth.ts',
+        line: 2,
+        severity: 'CRITICAL' as const,
+        confidence: 9,
+        description: 'Auth bypass when token omitted.',
+        verbatimQuote: 'if (!t) return true;',
+        trigger: 'checkToken(undefined)',
+        execution_trace: '!t returns true and bypasses auth.',
+        checked_callers: true,
+      },
+      {
+        file: 'src/auth.ts',
+        line: 2,
+        severity: 'CRITICAL' as const,
+        confidence: 9,
+        issue: 'Auth bypass when token omitted.',
+        excerpt: 'if (!t) return true;',
+        trigger: 'checkToken(undefined)',
+        evidence: '!t evaluates true and returns true.',
+        verified_callers: true,
+      },
+      {
+        file: 'src/auth.ts',
+        line: 2,
+        severity: 'CRITICAL' as const,
+        confidence: 9,
+        message: 'Auth bypass when token omitted.',
+        code: 'if (!t) return true;',
+        trigger: 'checkToken(undefined)',
+        trace: '!t returns true.',
+        callerGuardChecked: true,
+      },
+    ];
+    for (const variant of aliasVariants) {
+      const dec = evaluateBlockerGate(variant, { repoRoot: repo });
+      expect(dec.action).toBe('keep_blocking');
+      expect(dec.blocking).toBe(true);
+    }
+
+    // 2. Canonical keys always win over aliases (never clobbered, even when canonical is false/empty/wrong)
+    const canonicalWins = verifyAndDeduplicateFindings(
+      [
+        {
+          path: 'src/auth.ts',
+          file: 'src/other.ts',
+          line: 2,
+          severity: 'CRITICAL',
+          confidence: 9,
+          summary: 'Canonical summary wins over claim.',
+          claim: 'Alias claim must be ignored.',
+          quote: 'if (!t) return true;',
+          snippet: 'nonexistentSnippet()',
+          trigger: 'checkToken(undefined)',
+          executionTrace: 'Canonical trace wins over alias trace.',
+          trace: 'Alias trace must be ignored.',
+          caller_guard_checked: true,
+          callers_checked: false,
+          code: 200 as unknown as string,
+          issue: 42 as unknown as string,
+        },
+      ],
+      { repoRoot: repo },
+    );
+    expect(canonicalWins.acceptedBlockers).toHaveLength(1);
+    expect(canonicalWins.acceptedBlockers[0]!.path).toBe('src/auth.ts');
+    expect(canonicalWins.acceptedBlockers[0]!.summary).toBe('Canonical summary wins over claim.');
+    expect(canonicalWins.acceptedBlockers[0]!.executionTrace).toBe('Canonical trace wins over alias trace.');
+
+    // Canonical false caller_guard_checked must NOT be overridden by alias callers_checked: true
+    const canonicalCallerFalse = evaluateBlockerGate(
+      {
+        path: 'src/auth.ts',
+        line: 2,
+        severity: 'CRITICAL',
+        confidence: 9,
+        summary: 'Missing token bypasses auth.',
+        quote: 'if (!t) return true;',
+        trigger: 'checkToken(undefined)',
+        executionTrace: '!t returns true.',
+        caller_guard_checked: false,
+        callerGuardChecked: true,
+        callers_checked: true,
+      },
+      { repoRoot: repo },
+    );
+    expect(canonicalCallerFalse.action).toBe('needs_evidence');
+    expect(canonicalCallerFalse.blocking).toBe(false);
+    expect(canonicalCallerFalse.reasons).toContain('missing_caller_guard_check');
+
+    // Canonical wrong quote must NOT be overridden by valid snippet alias
+    const canonicalWrongQuote = evaluateBlockerGate(
+      {
+        path: 'src/auth.ts',
+        line: 2,
+        severity: 'CRITICAL',
+        confidence: 9,
+        summary: 'Missing token bypasses auth.',
+        quote: 'return false;',
+        snippet: 'if (!t) return true;',
+        trigger: 'checkToken(undefined)',
+        executionTrace: '!t returns true.',
+        caller_guard_checked: true,
+      },
+      { repoRoot: repo },
+    );
+    expect(canonicalWrongQuote.action).toBe('drop');
+    expect(canonicalWrongQuote.reasons).toContain('source_quote_mismatch');
+
+    // Canonical empty summary / path / executionTrace must NOT be clobbered by aliases
+    const canonicalEmptySummary = evaluateBlockerGate(
+      {
+        path: 'src/auth.ts',
+        line: 2,
+        severity: 'CRITICAL',
+        summary: '   ',
+        claim: 'Alias should not rescue empty canonical summary.',
+      },
+      { repoRoot: repo },
+    );
+    expect(canonicalEmptySummary.action).toBe('drop');
+    expect(canonicalEmptySummary.reasons).toContain('malformed_candidate');
+
+    const canonicalEmptyPath = evaluateBlockerGate(
+      {
+        path: '',
+        file: 'src/auth.ts',
+        line: 2,
+        severity: 'CRITICAL',
+        summary: 'Alias should not rescue empty canonical path.',
+      },
+      { repoRoot: repo },
+    );
+    expect(canonicalEmptyPath.action).toBe('drop');
+    expect(canonicalEmptyPath.reasons).toContain('missing_primary_line_anchor');
+
+    const canonicalPlaceholderTrace = evaluateBlockerGate(
+      {
+        path: 'src/auth.ts',
+        line: 2,
+        severity: 'CRITICAL',
+        confidence: 9,
+        summary: 'Missing token bypasses auth.',
+        quote: 'if (!t) return true;',
+        trigger: 'checkToken(undefined)',
+        executionTrace: 'n/a',
+        trace: '!t returns true.',
+        caller_guard_checked: true,
+      },
+      { repoRoot: repo },
+    );
+    expect(canonicalPlaceholderTrace.action).toBe('needs_evidence');
+    expect(canonicalPlaceholderTrace.reasons).toContain('missing_trigger_or_trace');
+
+    // 3. Real anchor/evidence/type gates still reject invalid or unverified blockers via aliases
+    const badSnippet = evaluateBlockerGate(
+      {
+        file: 'src/auth.ts',
+        line: 2,
+        severity: 'CRITICAL',
+        confidence: 9,
+        claim: 'Hallucinated quote via snippet.',
+        snippet: 'deleteEverything()',
+        trigger: 'checkToken(undefined)',
+        trace: 'Deletes database.',
+        callers_checked: true,
+      },
+      { repoRoot: repo },
+    );
+    expect(badSnippet.action).toBe('drop');
+    expect(badSnippet.reasons).toContain('source_quote_mismatch');
+
+    const badLine = evaluateBlockerGate(
+      {
+        file: 'src/auth.ts',
+        line: 99,
+        severity: 'CRITICAL',
+        confidence: 9,
+        claim: 'Out of range line via file alias.',
+        snippet: 'if (!t) return true;',
+        trigger: 'checkToken(undefined)',
+        trace: '!t returns true.',
+        callers_checked: true,
+      },
+      { repoRoot: repo },
+    );
+    expect(badLine.action).toBe('drop');
+    expect(badLine.reasons).toContain('invalid_primary_line_anchor');
+
+    // Trigger alone without an executionTrace must stay needs_evidence (trigger does not double as trace)
+    const triggerOnlyNoTrace = evaluateBlockerGate(
+      {
+        path: 'src/auth.ts',
+        line: 2,
+        severity: 'CRITICAL',
+        confidence: 9,
+        summary: 'Missing token bypasses auth.',
+        quote: 'if (!t) return true;',
+        trigger: 'Calling checkToken(undefined)',
+        caller_guard_checked: true,
+      },
+      { repoRoot: repo },
+    );
+    expect(triggerOnlyNoTrace.action).toBe('needs_evidence');
+    expect(triggerOnlyNoTrace.blocking).toBe(false);
+    expect(triggerOnlyNoTrace.reasons).toContain('missing_trigger_or_trace');
+
+    // Explicit null on canonical keys must NOT fall back to aliases
+    const nullCanonicalCaller = evaluateBlockerGate(
+      {
+        path: 'src/auth.ts',
+        line: 2,
+        severity: 'CRITICAL',
+        confidence: 9,
+        summary: 'Missing token bypasses auth.',
+        quote: 'if (!t) return true;',
+        trigger: 'checkToken(undefined)',
+        executionTrace: '!t returns true.',
+        caller_guard_checked: null as unknown as boolean,
+        verified_callers: true,
+      },
+      { repoRoot: repo },
+    );
+    expect(nullCanonicalCaller.action).toBe('needs_evidence');
+    expect(nullCanonicalCaller.reasons).toContain('missing_caller_guard_check');
+
+    const nullCanonicalPath = evaluateBlockerGate(
+      {
+        path: null as unknown as string,
+        file: 'src/auth.ts',
+        line: 2,
+        severity: 'CRITICAL',
+        summary: 'Explicit null canonical path must not fall back to file.',
+      },
+      { repoRoot: repo },
+    );
+    expect(nullCanonicalPath.action).toBe('drop');
+    expect(nullCanonicalPath.reasons).toContain('malformed_candidate');
+
+    // Unrelated non-string/non-bool metadata on new generic aliases must not drop valid or NEEDS_EVIDENCE CRITICALs
+    const validWithListMetadata = evaluateBlockerGate(
+      {
+        path: 'src/auth.ts',
+        line: 2,
+        severity: 'CRITICAL',
+        confidence: 9,
+        summary: 'Missing token bypasses auth.',
+        quote: 'if (!t) return true;',
+        trigger: 'checkToken(undefined)',
+        executionTrace: '!t returns true.',
+        callerGuardChecked: true,
+        verified_callers: ['checkToken'] as unknown as boolean,
+      },
+      { repoRoot: repo },
+    );
+    expect(validWithListMetadata.action).toBe('keep_blocking');
+    expect(validWithListMetadata.blocking).toBe(true);
+
+    const needsEvidenceWithNumericCode = evaluateBlockerGate(
+      {
+        path: 'src/auth.ts',
+        line: 2,
+        severity: 'CRITICAL',
+        confidence: 9,
+        summary: 'Missing token bypasses auth.',
+        trigger: 'checkToken(undefined)',
+        executionTrace: '!t returns true.',
+        caller_guard_checked: true,
+        code: 500 as unknown as string,
+      },
+      { repoRoot: repo },
+    );
+    expect(needsEvidenceWithNumericCode.action).toBe('needs_evidence');
+    expect(needsEvidenceWithNumericCode.reasons).toContain('missing_source_quote');
+
+    const nonBoolCallerAlias = evaluateBlockerGate(
+      {
+        file: 'src/auth.ts',
+        line: 2,
+        severity: 'CRITICAL',
+        confidence: 9,
+        claim: 'String caller check must not be truthy-coerced.',
+        snippet: 'if (!t) return true;',
+        trigger: 'checkToken(undefined)',
+        trace: '!t returns true.',
+        callers_checked: 'yes' as unknown as boolean,
+      },
+      { repoRoot: repo },
+    );
+    expect(nonBoolCallerAlias.action).toBe('needs_evidence');
+    expect(nonBoolCallerAlias.blocking).toBe(false);
+    expect(nonBoolCallerAlias.reasons).toContain('missing_caller_guard_check');
+
+    // Partially filled schema example leaving template placeholders must not pass as verified blocker
+    const templatePlaceholders = evaluateBlockerGate(
+      {
+        ...JSON.parse(GATE_JSONL_SCHEMA_EXAMPLE),
+        path: 'src/auth.ts',
+        line: 2,
+        summary: 'Missing token bypasses auth.',
+        quote: 'if (!t) return true;',
+      },
+      { repoRoot: repo },
+    );
+    expect(templatePlaceholders.action).toBe('needs_evidence');
+    expect(templatePlaceholders.blocking).toBe(false);
+    expect(templatePlaceholders.reasons).toContain('missing_trigger_or_trace');
+
+    const placeholderSummary = evaluateBlockerGate(
+      {
+        ...JSON.parse(GATE_JSONL_SCHEMA_EXAMPLE),
+        path: 'src/auth.ts',
+        line: 2,
+        quote: 'if (!t) return true;',
+        trigger: 'checkToken(undefined)',
+        executionTrace: '!t returns true.',
+      },
+      { repoRoot: repo },
+    );
+    expect(placeholderSummary.action).toBe('drop');
+    expect(placeholderSummary.reasons).toContain('malformed_candidate');
+
+    // Literal HTML/XML triggers (e.g. "<br>") must NOT be rejected as template placeholders
+    const literalHtmlTrigger = evaluateBlockerGate(
+      {
+        path: 'src/auth.ts',
+        line: 2,
+        severity: 'CRITICAL',
+        confidence: 9,
+        summary: 'Unescaped HTML input crashes parser.',
+        quote: 'if (!t) return true;',
+        trigger: '<br>',
+        executionTrace: 'Passing "<br>" enters !t branch and crashes parser.',
+        caller_guard_checked: true,
+      },
+      { repoRoot: repo },
+    );
+    expect(literalHtmlTrigger.action).toBe('keep_blocking');
+    expect(literalHtmlTrigger.blocking).toBe(true);
+
+    // Non-string evidence metadata (array/object from specialist checklists) must stay needs_evidence, not drop as malformed
+    const arrayEvidenceMetadata = evaluateBlockerGate(
+      {
+        path: 'src/auth.ts',
+        line: 2,
+        severity: 'CRITICAL',
+        confidence: 9,
+        summary: 'Missing token bypasses auth.',
+        quote: 'if (!t) return true;',
+        trigger: 'checkToken(undefined)',
+        caller_guard_checked: true,
+        evidence: ['src/auth.ts:2'] as unknown as string,
+      },
+      { repoRoot: repo },
+    );
+    expect(arrayEvidenceMetadata.action).toBe('needs_evidence');
+    expect(arrayEvidenceMetadata.reasons).toContain('missing_trigger_or_trace');
+
+    const styleNitViaTitle = evaluateBlockerGate(
+      {
+        file: 'src/auth.ts',
+        line: 2,
+        severity: 'CRITICAL',
+        confidence: 8,
+        title: 'Rename variable t to token for readability.',
+        snippet: 'if (!t) return true;',
+        trigger: 'Reading checkToken',
+        trace: 'Short identifier name.',
+        callers_checked: true,
+      },
+      { repoRoot: repo },
+    );
+    expect(styleNitViaTitle.action).toBe('downgrade_non_blocking');
+    expect(styleNitViaTitle.reasons).toContain('style_or_nit');
+
+    // 4. CLI --help, malformed_candidate hint, missing caller_guard_checked hint, and --format json compatibility
+    const cli = path.join(ROOT, 'bin/gstack-review-precision');
+    const helpRun = spawnSync('bun', [...bunIsolationArgs(), cli, 'gate', '--help'], {
+      cwd: ROOT,
+      encoding: 'utf8',
+      timeout: 30_000,
+    });
+    expect(helpRun.status).toBe(0);
+    expect(helpRun.stdout).toContain(GATE_JSONL_SCHEMA_EXAMPLE);
+    expect(helpRun.stdout).toContain('caller_guard_checked');
+    expect(helpRun.stdout).toContain('callers_checked');
+
+    const malformedText = spawnSync(
+      'bun',
+      [...bunIsolationArgs(), cli, 'gate', '--repo', repo, '--format', 'text'],
+      {
+        cwd: ROOT,
+        encoding: 'utf8',
+        timeout: 30_000,
+        input: JSON.stringify({ file: 'src/auth.ts', line: 2, severity: 'CRITICAL' }),
+      },
+    );
+    expect(malformedText.status).toBe(0);
+    expect(malformedText.stdout).toContain('Dropped: 1 (malformed_candidate=1)');
+    expect(malformedText.stdout).toContain('src/auth.ts:2');
+    expect(malformedText.stdout).toContain(GATE_JSONL_SCHEMA_HINT);
+
+    // Unfilled schema quote placeholder yields needs_evidence/missing_source_quote (not drop/source_quote_mismatch)
+    const templateQuote = evaluateBlockerGate(
+      {
+        file: 'src/auth.ts',
+        line: 2,
+        severity: 'CRITICAL',
+        confidence: 9,
+        claim: 'Missing token bypasses auth.',
+        quote: '<verbatim line>',
+        trigger: 'checkToken(undefined)',
+        trace: 'Empty string hits !t and returns true.',
+        callers_checked: true,
+      },
+      { repoRoot: repo },
+    );
+    expect(templateQuote.action).toBe('needs_evidence');
+    expect(templateQuote.reasons).toContain('missing_source_quote');
+    expect(templateQuote.reasons).not.toContain('source_quote_mismatch');
+
+    const aliasTemplateQuote = evaluateBlockerGate(
+      {
+        file: 'src/auth.ts',
+        line: 2,
+        severity: 'CRITICAL',
+        confidence: 9,
+        claim: 'Missing token bypasses auth.',
+        snippet: '  <VERBATIM LINE>  ',
+        trigger: 'checkToken(undefined)',
+        trace: 'Empty string hits !t and returns true.',
+        callers_checked: true,
+      },
+      { repoRoot: repo },
+    );
+    expect(aliasTemplateQuote.action).toBe('needs_evidence');
+    expect(aliasTemplateQuote.reasons).toContain('missing_source_quote');
+
+    // Real source line containing literal "null" still verifies normally (not rejected as placeholder)
+    fs.writeFileSync(path.join(repo, 'src/null-line.ts'), ['export function fallback() {', '  return', '  null', '}'].join('\n') + '\n', 'utf8');
+    const literalNullQuote = evaluateBlockerGate(
+      {
+        path: 'src/null-line.ts',
+        line: 3,
+        severity: 'CRITICAL',
+        confidence: 9,
+        summary: 'Returns null instead of throwing on invalid auth token.',
+        quote: 'null',
+        trigger: 'fallback()',
+        executionTrace: 'Executes return followed by null.',
+        caller_guard_checked: true,
+      },
+      { repoRoot: repo },
+    );
+    expect(literalNullQuote.action).toBe('keep_blocking');
+
+    // Wrongly typed canonical path must display <missing-path>, not fall back to file alias
+    const badCanonicalPathText = spawnSync(
+      'bun',
+      [...bunIsolationArgs(), cli, 'gate', '--repo', repo, '--format', 'text'],
+      {
+        cwd: ROOT,
+        encoding: 'utf8',
+        timeout: 30_000,
+        input: JSON.stringify({ path: 123, file: 'src/auth.ts', line: 2, severity: 'CRITICAL', summary: 'Bad canonical path' }),
+      },
+    );
+    expect(badCanonicalPathText.status).toBe(0);
+    expect(badCanonicalPathText.stdout).toContain('[DROPPED] <missing-path> (malformed_candidate)');
+    expect(badCanonicalPathText.stdout).not.toContain('src/auth.ts:2');
+
+    // Non-primitive line (including non-callable toString) in dropped candidate must not throw in text mode
+    const badLineObjectText = spawnSync(
+      'bun',
+      [...bunIsolationArgs(), cli, 'gate', '--repo', repo, '--format', 'text'],
+      {
+        cwd: ROOT,
+        encoding: 'utf8',
+        timeout: 30_000,
+        input: [
+          JSON.stringify({ file: 'src/auth.ts', line: { toString: null }, severity: 'CRITICAL' }),
+          JSON.stringify({ file: 'src/auth.ts', line: '2', severity: 'CRITICAL' }),
+        ].join('\n'),
+      },
+    );
+    expect(badLineObjectText.status).toBe(0);
+    expect(badLineObjectText.stdout).toContain('[DROPPED] src/auth.ts (malformed_candidate)');
+    expect(badLineObjectText.stdout).toContain('[DROPPED] src/auth.ts:2 (malformed_candidate)');
+
+    const missingCallerText = spawnSync(
+      'bun',
+      [...bunIsolationArgs(), cli, 'gate', '--repo', repo, '--format', 'text'],
+      {
+        cwd: ROOT,
+        encoding: 'utf8',
+        timeout: 30_000,
+        input: JSON.stringify({
+          file: 'src/auth.ts',
+          line: 2,
+          severity: 'CRITICAL',
+          confidence: 9,
+          claim: 'Missing token bypasses auth.',
+          snippet: 'if (!t) return true;',
+          trigger: 'checkToken(undefined)',
+          trace: '!t returns true.',
+        }),
+      },
+    );
+    expect(missingCallerText.status).toBe(0);
+    expect(missingCallerText.stdout).toContain('[NEEDS_EVIDENCE]');
+    expect(missingCallerText.stdout).toContain('missing_caller_guard_check');
+    expect(missingCallerText.stdout).toContain('"caller_guard_checked":true');
+    expect(missingCallerText.stdout).toContain(GATE_JSONL_SCHEMA_HINT);
+
+    const jsonHints = spawnSync(
+      'bun',
+      [...bunIsolationArgs(), cli, 'gate', '--repo', repo, '--format', 'json'],
+      {
+        cwd: ROOT,
+        encoding: 'utf8',
+        timeout: 30_000,
+        input: [
+          JSON.stringify({ file: 'src/auth.ts', line: 2, severity: 'CRITICAL' }),
+          JSON.stringify({
+            file: 'src/auth.ts',
+            line: 2,
+            severity: 'CRITICAL',
+            confidence: 9,
+            claim: 'Missing token bypasses auth.',
+            snippet: 'if (!t) return true;',
+            trigger: 'checkToken(undefined)',
+            trace: '!t returns true.',
+          }),
+        ].join('\n'),
+      },
+    );
+    expect(jsonHints.status).toBe(0);
+    const parsedJson = JSON.parse(jsonHints.stdout);
+    expect(Object.keys(parsedJson).sort()).toEqual([
+      'acceptedBlockers',
+      'dropped',
+      'mergedDuplicates',
+      'needsEvidence',
+      'nonBlocking',
+    ]);
+    expect(parsedJson.dropped).toHaveLength(1);
+    expect(parsedJson.needsEvidence).toHaveLength(1);
+    expect(jsonHints.stderr).toContain('malformed_candidate');
+    expect(jsonHints.stderr).toContain('missing_caller_guard_check');
+    expect(jsonHints.stderr).toContain(GATE_JSONL_SCHEMA_HINT);
+
+    // 5. Documentation carries the exact 1-line JSONL schema example and compact field list
+    const blockerDoc = fs.readFileSync(path.join(ROOT, 'review/references/blocker-gate.md'), 'utf8');
+    expect(blockerDoc).toContain(GATE_JSONL_SCHEMA_EXAMPLE);
+    expect(blockerDoc).toContain('caller_guard_checked');
+    expect(blockerDoc).toContain('callers_checked');
+
+    const fullWorkflowDoc = fs.readFileSync(path.join(ROOT, 'review/sections/full-workflow.md'), 'utf8');
+    expect(fullWorkflowDoc).toContain('gstack-review-precision gate');
+    expect(fullWorkflowDoc).toContain('caller_guard_checked: true');
   });
 });
