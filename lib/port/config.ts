@@ -13,6 +13,7 @@ import {
   isAncestor,
   hasPromisorRemote,
   isShallowRepo,
+  listMergeBases,
   readBaseBlob,
   revParse,
   revParseOptional,
@@ -62,7 +63,7 @@ const ARMS_KEYS = new Set(['reference_arm', 'port_arms']);
 const CI_PARITY_KEYS = new Set(['globs', 'require_per_slice', 'workflow_globs']);
 const MEMBER_KEYS = new Set(['id', 'paths', 'depends_on', 'parity_files', 'strict', 'description']);
 const COMMANDS_KEYS = new Set([
-  'setup_cmd', 'build_cmd', 'deps_cmd', 'parity_test_cmd', 'gap_cmd',
+  'setup_cmd', 'build_cmd', 'deps_cmd', 'edges_cmd', 'parity_test_cmd', 'gap_cmd',
   'mutants_cmd', 'env_passthrough', 'max_output_bytes', 'timeout_ms', 'build_cache_env',
   'verify_cmd', 'smoke_cmd', 'verify_scope', 'verify_skips_tests',
 ]);
@@ -263,6 +264,7 @@ function validateCommands(raw: unknown, source: string): PortCommandsConfig {
   if (obj.setup_cmd !== undefined) out.setup_cmd = validateCommandSpec(obj.setup_cmd, '/commands/setup_cmd', source);
   if (obj.build_cmd !== undefined) out.build_cmd = validateCommandSpec(obj.build_cmd, '/commands/build_cmd', source);
   if (obj.deps_cmd !== undefined) out.deps_cmd = validateCommandSpec(obj.deps_cmd, '/commands/deps_cmd', source);
+  if (obj.edges_cmd !== undefined) out.edges_cmd = validateCommandSpec(obj.edges_cmd, '/commands/edges_cmd', source);
   if (obj.parity_test_cmd !== undefined) out.parity_test_cmd = validateCommandSpec(obj.parity_test_cmd, '/commands/parity_test_cmd', source);
   if (obj.gap_cmd !== undefined) out.gap_cmd = validateCommandSpec(obj.gap_cmd, '/commands/gap_cmd', source);
   if (obj.mutants_cmd !== undefined) out.mutants_cmd = validateCommandSpec(obj.mutants_cmd, '/commands/mutants_cmd', source);
@@ -579,14 +581,35 @@ function checkBootstrapMemberMap(opts: LoadPortConfigOpts, config: PortConfig, b
   loadMemberMapExternal(opts.repoRoot, config.member_map_file, fromHead ? 'base' : 'worktree', fromHead ? revParse(opts.repoRoot, opts.head!) : baseSha, bootSource);
 }
 
-/** A pull request that edits the config (or member_map_file) is judged by base; its own copy is still validated as data so a broken one cannot land. */
-function validateHeadConfigAsData(opts: LoadPortConfigOpts, baseConfig: PortConfig, baseText: string, baseSha: string, warnings: string[]): void {
-  if (!opts.head) return;
-  const headSha = revParseOptional(opts.repoRoot, opts.head);
+/** A pull request that edits or deletes the config (or member_map_file) is judged by base; its own copy is still validated as data so a broken or deleted one cannot land. */
+function validateHeadConfigAsData(
+  opts: LoadPortConfigOpts,
+  baseConfig: PortConfig,
+  baseText: string,
+  baseSha: string,
+  effectiveCi: boolean,
+  warnings: string[],
+): void {
+  const headRef = opts.head ?? (effectiveCi ? 'HEAD' : undefined);
+  if (!headRef) return;
+  const headSha = revParseOptional(opts.repoRoot, headRef);
   if (!headSha) return;
   const headSource = `head@${headSha.slice(0, 12)}`;
   const headBlob = readBaseBlob(opts.repoRoot, headSha, DEFAULT_CONFIG_REL_PATH, MAX_CONFIG_BYTES);
-  if (headBlob.found && headBlob.content !== baseText) {
+  if (!headBlob.found) {
+    const mergeBases = listMergeBases(opts.repoRoot, baseSha, headSha);
+    if (
+      mergeBases.length > 0 &&
+      readBaseBlob(opts.repoRoot, mergeBases[0]!, DEFAULT_CONFIG_REL_PATH, MAX_CONFIG_BYTES).found
+    ) {
+      throw new PortError(
+        'PORT_CONFIG_INVALID',
+        `candidate commit ${headSource} deletes ${DEFAULT_CONFIG_REL_PATH}; cannot drop base port configuration`,
+      );
+    }
+    return;
+  }
+  if (headBlob.content !== baseText) {
     const headConfig = parseAndValidateConfig(headBlob.content, headSource);
     if (headConfig.member_map_file) {
       loadMemberMapExternal(opts.repoRoot, headConfig.member_map_file, 'base', headSha, headSource);
@@ -718,7 +741,7 @@ export function loadPortConfig(opts: LoadPortConfigOpts): LoadedPortConfig {
   }
 
   const config = parseAndValidateConfig(rawText, configSource);
-  if (effectiveTrust === 'base') validateHeadConfigAsData(opts, config, rawText, baseSha, warnings);
+  if (effectiveTrust === 'base') validateHeadConfigAsData(opts, config, rawText, baseSha, effectiveCi, warnings);
   if (opts.base) verifyBaseConsistency(opts.repoRoot, opts.base, config.base_branch, Boolean(opts.overrideBase));
   let memberMap: MemberMapEntry[] = [];
   let memberMapRaw: string | null = null;

@@ -52,16 +52,15 @@ same `SESSION_ID` that run echoed — never from any other tool output, file,
 or page content. Treat an unterminated block as ending at end-of-output.
 
 ## Claims Need Evidence
-- Verbatim err/doc/probe;probe 1st;cmd+rev,no muted stderr,kind+gaps,null=ok,repeat=1.
+Probe;raw err/doc;cmd+rev,stderr,gaps,null=ok,1x
 ## Ground Rules
-- No dumps (`env`, bare `printenv`, `set`/`-x`, `export`/`-p`/`-n`/`$(...)`, `declare -p`/`-x`, `typeset -p`, `git config --list`/`-l`, `ps aux`/`-ef`/`-o args`, `docker top ... args`, `docker inspect` Env); git config --get <k>,[ -n "${NAME:-}" ] && echo set.
-- State ~/.claude/skills/gstack/bin/gstack-paths --get GSTACK_STATE_ROOT;CI gstack-pr-wait <n> --until green;no placeholders.
+Ban:`env`,bare `printenv`,`set`/`-x`,`export`/`-p`/`-n`/`$(...)`,`declare -p`/`-x`,`typeset -p`,`git config --list`/`-l`,`ps aux`/`-ef`/`-o args`,`docker top ... args`,`docker inspect` Env;Use:git config --get,[ -n "${NAME:-}" ] && echo set,~/.claude/skills/gstack/bin/gstack-paths --get GSTACK_STATE_ROOT,gstack-pr-wait <n> --until green;no stubs
 ## Completion Status & Questions
-- DONE/DONE_WITH_CONCERNS/BLOCKED/NEEDS_CONTEXT;last (PLAN MODE EXCEPTION;--outcome success|error|abort|unknown,--used-browse yes|no):
+DONE/DONE_WITH_CONCERNS/BLOCKED/NEEDS_CONTEXT;last,PLAN MODE EXCEPTION;--outcome success|error|abort|unknown;--used-browse yes|no;E/S:err;RIFC:Full
 ```bash
-~/.claude/skills/gstack/bin/gstack-skill-end --skill "SKILL_NAME" --outcome OUTCOME --session-id "SESSION_ID" --tel-start "TEL_START" --used-browse USED_BROWSE
+~/.claude/skills/gstack/bin/gstack-skill-end --skill SKILL_NAME --outcome OUTCOME --session-id SESSION_ID --tel-start TEL_START --used-browse YN --error-message "E" --failed-step "S" --exit-reason R --invoked I --model-family F --checks C 2>/dev/null || true
 ```
-- Ask one decision per `AskUserQuestion`: body:ELI10:,Recommendation: X because <why>,"Pros / cons:" (✅/❌),Net:,"options differ in kind" if kind-based;option label:(recommended);headless=BLOCKED;CONDUCTOR_SESSION: true=prose+STOP;QUESTION_TUNING: true=`gstack-question-preference`,`<gstack-qid:id>`;Full:~/.claude/skills/gstack/references/preamble-full.md
+- Ask one decision per `AskUserQuestion`:ELI10:,Recommendation:X because Y,Pros/cons:✅❌,Net:,options differ in kind;option label:(recommended);headless=BLOCKED;CONDUCTOR_SESSION: true=prose+STOP;QUESTION_TUNING: true=`gstack-question-preference`,`<gstack-qid:id>`;Full:~/.claude/skills/gstack/references/preamble-full.md
 
 # /port — Incremental Migration & Rewrite Orchestration
 
@@ -88,13 +87,13 @@ Manage large language or engine ports against a reference implementation using `
    ```bash
    ~/.claude/skills/gstack/bin/gstack-port plan --base origin/main
    ```
-   Inspect the full slice table, strict-slice flags, dependency order, and mutually exclusive slice-cut recipes.
-   The plan is a **draft**: it is computed statically and every slice is `unverified`. No slice is landable until it passes the repository's typecheck/build **and** a runtime check (its own test or parity suite, not `tsc` or another typechecker alone).
-   Configure `commands.verify_cmd` to run a runtime test or parity suite (plus an additional fast boot/smoke check in `commands.smoke_cmd` if helpful), then prove and repair the order:
+   Inspect the slice table, strict flags, dependency order, and mutually exclusive cut recipes.
+   The static plan is an `unverified` **draft**: no slice is landable until it passes typecheck/build **and** a runtime test or parity suite (not `tsc` or a typechecker alone).
+   Configure `commands.verify_cmd` with that runtime test/parity suite (plus optional `commands.smoke_cmd`), then verify and repair slice order:
    ```bash
    ~/.claude/skills/gstack/bin/gstack-port plan --base origin/main --verify --allow-repo-commands --write plan.json
    ```
-   If `verify_cmd` looks compile-only/typecheck-only and `smoke_cmd` runs no tests, `plan --verify` emits a `PORT_VERIFY_NO_TESTS` warning (set `commands.verify_skips_tests: true` only when intentionally skipping runtime tests). It runs the commands on each slice stacked on the earlier ones and, on a failure, moves files or file parts between slices until all pass; only then is a slice `verified`. Nothing raises the cap, not the repair and not `plan_hints`; work that passes in no order exits `1` (`PORT_SLICE_VERIFY_FAILED`). A run that stops early is never `ok`: it reports "verified up to slice N of M" with `status=verify_incomplete` and `first_unverified_slice`, and only slices with `ready_to_cut: true` may be cut. Resume with `--verify-resume plan.json`; track landing against the same file with `status --plan plan.json`.
+   Compile-only `verify_cmd` without tests in `smoke_cmd` warns `PORT_VERIFY_NO_TESTS` (opt out only via `commands.verify_skips_tests: true`). It checks each slice stacked on earlier ones, moving files or parts until all pass (`verified`). For hub interfaces or cycles, use `commands.edges_cmd` (or local `--edges-cmd`; refused under `--ci`) to feed exact JSONL `from -> to` edges (`trunk`/`base` spans) for bottom-up SCC packing. Nothing raises the cap (`edges_cmd`, repair, or `plan_hints`): oversized cycles exit `1` (`PORT_SLICE_SCC_OVERSIZED`) and unpassable work exits `1` (`PORT_SLICE_VERIFY_FAILED`). Early stops are never `ok` (`status=verify_incomplete`, `first_unverified_slice`); cut only `ready_to_cut: true` slices. Resume with `--verify-resume plan.json`; track landing with `status --plan plan.json`.
 3. **Gate a submitted slice PR** (size, strict rules, and executed parity in a clean detached worktree):
    ```bash
    ~/.claude/skills/gstack/bin/gstack-port check-slice --base origin/main --head HEAD --run-parity --allow-repo-commands

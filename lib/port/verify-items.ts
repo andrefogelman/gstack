@@ -1,8 +1,12 @@
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+import type { AdapterRunResult } from './exec';
 import { buildCutRecipe } from './plan-scc';
 import { listTreeEntries, matchesAnyGlob } from './git';
 import { associateTestsToTargets, type TestAttachmentTarget } from './test-attach';
 import {
   PortError,
+  type CommandSpec,
   type GitDiffEntry,
   type LineCountMode,
   type LoadedPortConfig,
@@ -13,6 +17,7 @@ import {
   type SliceSpec,
   type TreeEntry,
 } from './types';
+export { compilerErrorPaths, failsInVerifyScope, isExistingWorktreeFile } from './verify-scope';
 import { synthFilePart, type HunkFile } from './verify-hunks';
 
 export interface VerifyItem {
@@ -725,3 +730,5 @@ export function validateResumeSlicesInventory(
     throw new PortError('PORT_USAGE', '--verify-resume plan does not cover the current migration inventory; run plan --verify without it');
   }
 }
+
+
