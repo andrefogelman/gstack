@@ -321,8 +321,8 @@ DOM mode never scans source (Rule 4): Phase 3 dumps each page's rendered DOM int
 Search for relevant learnings from previous sessions:
 
 ```bash
-_CROSS_PROJ=$(~/.claude/skills/gstack/bin/gstack-config get cross_project_learnings 2>/dev/null || echo "unset")
-echo "CROSS_PROJECT: $_CROSS_PROJ"
+_CROSS_PROJ=$(~/.claude/skills/gstack/bin/gstack-config get cross_project_learnings 2>/dev/null || :)
+echo "CROSS_PROJECT: ${_CROSS_PROJ:-unset}"
 if [ "$_CROSS_PROJ" = "true" ]; then
   { _LE=$(~/.claude/skills/gstack/bin/gstack-learnings-search --limit 10 --cross-project 2>&1 >&3 3>&-); _LR=$?; } 3>&1
 else
@@ -993,7 +993,7 @@ DESIGN-FIX RISK:
 3. Compute final design score and AI slop score
 4. Recompute the detector count the same way Phase 0 scanned: DOM mode re-dumps the affected pages after reload into `$REPORT_DIR/dom/$RUN_ID/` and rescans; source mode rescans the files you touched. Then delete `$REPORT_DIR/dom/$RUN_ID/` unless the user passed `--keep-dom`.
 5. **If final scores are WORSE than baseline:** WARN prominently — something regressed
-6. **Pre-Handoff Visual & Taste Gate (first builds and major UI/UX milestones on `ios`, `android`, `web`, `macos`):** Before handoff to the owner, record `gstack-first-use visual-gate --run <dir>` with real target-form-factor screenshots, a reference benchmark against real top-grossing apps (Appllama MCP where available, or documented live references), independent cross-modal visual evaluation by >=2 distinct non-builder model families (`google/gemini-4-carbon` + `openai/gpt-6.2-astra` for Anthropic-authored UI; never same-family grading), and zero open P0/P1 visual, layout, truncation, or taste defects (`docs/first-use-check.md`).
+6. **Pre-Handoff Visual & Taste Gate (first builds and major UI/UX milestones on `ios`, `android`, `web`, `macos`):** Before handoff to the owner, record `gstack-first-use visual-gate --run <dir>` with real target-form-factor screenshots, a reference benchmark against real top-grossing apps (Appllama MCP where available, or documented live references), independent cross-modal visual evaluation by >=2 distinct non-builder model families (`google/gemini-4-carbon` + `openai/gpt-6.3-astra` for Anthropic-authored UI; never same-family grading), and zero open P0/P1 visual, layout, truncation, or taste defects (`docs/first-use-check.md`).
 
 ---
 
