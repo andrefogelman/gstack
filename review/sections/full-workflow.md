@@ -397,19 +397,23 @@ its fingerprint starts `shared-libs:`, or it has `evidence_paths` / `helper_targ
 Missing legacy metadata requires revalidation, not fallback to a line fingerprint.
 
 For each JSONL entry that has a `findings` array, for ordinary findings only:
-1. Collect all fingerprints where `action: "skipped"`
-2. Note the `commit` field from that entry
+1. Collect explicit `action: "skipped"` findings and their prior evidence, honoring later user decisions (never `fixed`, `auto-fixed`, or unanswered questions).
+2. Note the `commit` field from that entry; if it is missing or unresolvable (or `git diff` fails), treat prior evidence as unknown and reopen for a fresh decision.
 
-If skipped fingerprints exist, get the list of files changed since that review:
+If skipped fingerprints exist, shortlist files changed in committed, staged, and unstaged work since that review:
 
 ```bash
-git diff --name-only <prior-review-commit> HEAD
+git diff --name-only <prior-review-commit>
 ```
 
-For every combined finding, including core, specialist, exploratory QA, edge-case audit and valid actionable Pullfrog findings, check:
-- Does its fingerprint match a previously skipped finding?
-- Is the finding's file path NOT in the changed-files set?
-- Is it the same advisory/defect kind? Never use a skipped advisory to suppress a real defect, including a defect with a colliding supplied fingerprint.
+For every combined finding, including core, specialist, exploratory QA, edge-case audit and valid actionable Greptile findings, check:
+- Does its fingerprint match a previously skipped finding, with the same advisory/defect kind and scope? Never use a skipped advisory to suppress a real defect, including a defect with a colliding supplied fingerprint.
+- Compare supporting source and finding evidence with the saved decision, including
+  committed, staged, unstaged and non-ignored untracked source, not just HEAD.
+  For ordinary history, use `git diff --name-only <prior-review-commit>` as a
+  shortlist, not proof. Changed inputs, proposal, behavior, risk or new evidence
+  reopen the finding; unrelated edits do not. Missing proof or unknown comparisons
+  require a fresh decision, not suppression.
 
 Suppress only when all conditions hold: the user skipped the same unchanged finding.
 
@@ -538,8 +542,6 @@ Before replying, run greptile-triage.md's **Escalation Detection** to pick Tier 
 ## Step 5.8: Persist Eng Review result
 
 ### 1. Re-review after edits
-
-> **OWNER GATE <!-- gstack-owner-gate:re-review -->.** Before every repeat below, fix-range or full, STOP and ask the owner with AskUserQuestion: cycles so far, what the last pass changed, and which pass comes next. Run it only if authorized. If the owner declines, fill and save the record with `converged:false`, report that the review did not converge because the next pass was not authorized, and STOP this invocation.
 
 1. A pass covers Steps 3–5, including all reviewers before fixes. Allow at most 3 fix cycles:
    - Edited: increment CYCLES once, then fill and save the record below with
