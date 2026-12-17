@@ -30,7 +30,7 @@ Install gstack, run skills, configure hosts, test browsers and iOS apps, connect
 | [Proactive skill suggestions](proactive.md) | explanation | How gstack detects workflow stages and suggests matching skills, and how the `proactive` setting controls it. |
 | [Voice input aliases](voice-input.md) | reference | Speech-to-text aliases (`voice-triggers:`) across skills and how Claude Code vs other hosts match them. |
 | [Skill gates](skill-gates.md) | how-to | Enable opt-in Claude Code enforcement hooks for `/plan-ceo-review` and `/autoplan`, and inspect their markers. |
-| [Skill routing and contracts](skill-routing-and-contracts.md) | reference | How opt-in skill-routing hooks and default skill-contract and destructive-command hooks work on Claude Code and Codex. |
+| [Skill routing and contracts](skill-routing-and-contracts.md) | reference | How opt-in skill-routing and skill-contract hooks and the default destructive-command hook work on Claude Code and Codex. |
 | [Where gstack keeps its state](state-root.md) | reference | State-root precedence (`GSTACK_HOME`, `~/.gstack`), what files live there, and how to move state safely. |
 | [Privacy and telemetry](privacy.md) | reference | What network traffic gstack sends (telemetry, update checks, outside reviews), how each switch works, and what stays local. |
 | [Model policy](model-policy.md) | reference | Recommended model tiers by workflow role, reasoning effort settings, and configuration precedence. |
@@ -47,6 +47,7 @@ Install gstack, run skills, configure hosts, test browsers and iOS apps, connect
 | [QA without a webpage](qa-without-a-webpage.md) | how-to | Run `/qa` and `/qa-only` against CLIs, APIs, background jobs, workers, and webhooks with no browser. |
 | [Headless E2E & local digital twins](digital-twin.md) | how-to | Build contract-checked local API fakes with `/digital-twin`, run `bin/gstack-e2e-receipt` with loopback-only URL guards, and opt into `.gstack/e2e.json`. |
 | [CI & GitHub Actions audit](ci-audit.md) | how-to | Run offline GitHub Actions workflow, runner pricing, concurrency, CI script, and VM default audits with `/ci-audit` and `bin/gstack-ci-audit`. |
+| [Complexity Killer (`/complexity-killer`)](complexity-killer.md) | how-to | Audit CI workflows, hooks, rules, and instructions read-only and rank safe simplifications in four crisp parts with code-enforced safety locks via `/complexity-killer` and `bin/gstack-complexity-killer`. |
 | [Incremental porting & rewrite orchestration](port.md) | how-to | Plan capped migration slices, gate slice PRs, track trunk drift, verify base syncs, and run isolated mutation audits with `/port` and `bin/gstack-port`. |
 | [Merge readiness, dry-run drain preview, and wait times (`/merge-queue`)](merge-queue.md) | how-to | Rank open pull requests by what can land and who can unblock the rest, preview a read-only drain order, and measure handoff-to-landing wait times with `/merge-queue` and `bin/gstack-merge-queue`. |
 | [QA deadlines](reference-qa-deadlines.md) | reference | Command interface, time budgets, and exit behavior for bounded exploratory QA (`gstack-qa-deadline`). |
