@@ -134,4 +134,4 @@ Confirm applicable sections were Read (not memory). Use `gstack-version-bump` (n
 
 ## Important Rules
 
-Never invent VERSION under NO_VERSION or force-push. Step 7 coverage tests must pass; never commit failing tests. **An early Greptile PR stays up.** A stop after Step 6.5 opened it leaves the draft open with one comment saying why. End with Step 22 `GSTACK_RESULT:`.
+Never invent VERSION under NO_VERSION or force-push. Step 7 coverage tests must pass; never commit failing tests. **An early Pullfrog PR stays up.** A stop after Step 6.5 opened it leaves the draft open with one comment saying why. End with Step 22 `GSTACK_RESULT:`.
