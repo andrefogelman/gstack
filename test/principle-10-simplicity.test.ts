@@ -2,7 +2,7 @@
  * Structural regression guard for ETHOS.md Principle 10 (Clear Thinking, Fewer Moving Parts),
  * the harmonized Principle 1 wording, the /autoplan plain-prose thesis, subtraction check,
  * Scope challenge fix, and tiebreakers, the non-blocking /review simplification lens, and
- * capy/skill/gstack/factory.md item 22.
+ * capy/skill/gstack/factory.md.
  */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
@@ -104,7 +104,7 @@ describe('Principle 10: Clear Thinking, Fewer Moving Parts', () => {
       { label: 'codex', text: fs.readFileSync(path.join(renderedCodexDir, '.agents/skills/gstack-review/SKILL.md'), 'utf8').replace(/\r\n/g, '\n') },
     ];
     for (const { label, text } of skillDocs) {
-      expect(text, `${label}: missing non-blocking simplification lens`).toContain('simplification (`advisory:true`, ASK-only/no AUTO-FIX: scope creep, moving parts, CC>10)');
+      expect(text, `${label}: missing non-blocking simplification lens`).toContain('simplification (`advisory:true`, note-only/no edit/ASK: scope creep, moving parts, CC>10)');
       expect(text, `${label}: guesses must stay in never-CRITICAL INFORMATIONAL list`).toMatch(/INFORMATIONAL` \(never `CRITICAL`\):\*\*[^\n]*guesses/);
       expect(text, `${label}: missing (max severity) dedup rule`).toContain('**One root cause = one finding** (max severity).');
       expect(text, `${label}: missing bad flag/arg contract rule`).toContain('(bad flag/arg, exit `0` on err)');
@@ -119,18 +119,18 @@ describe('Principle 10: Clear Thinking, Fewer Moving Parts', () => {
       { label: 'codex', text: fs.readFileSync(path.join(renderedCodexDir, '.agents/skills/gstack-review/sections/full-workflow.md'), 'utf8').replace(/\r\n/g, '\n') },
     ];
     for (const { label, text } of fullWorkflowDocs) {
-      expect(text, `${label}: missing full Non-blocking Simplification Lens`).toContain('**Non-blocking Simplification Lens (`INFORMATIONAL`, `advisory:true` — never `CRITICAL`, ASK-only in Fix-First):**');
+      expect(text, `${label}: missing full Non-blocking Simplification Lens`).toContain('**Non-blocking Simplification Lens (`INFORMATIONAL`, `advisory:true` — never `CRITICAL`, note-only in Fix-First):**');
       expect(text, `${label}: missing Scope creep check`).toContain('1. **Scope creep:**');
       expect(text, `${label}: missing Moving parts check`).toContain('2. **Moving parts:**');
       expect(text, `${label}: missing Complexity hotspot check`).toContain('3. **Complexity hotspot (optional deterministic check):**');
       expect(text, `${label}: missing zero blocking power guard`).toContain('zero blocking power');
-      expect(text, `${label}: missing advisory:true ASK-only Fix-First guard`).toContain('always emit with `advisory:true` so Step 5a keeps it ASK-only');
+      expect(text, `${label}: missing advisory:true note-only Fix-First guard`).toContain('always emit with `advisory:true` so Step 5a keeps it note-only');
     }
   });
 
-  test('factory.md item 22 carries portable clear-writing and deterministic-checks rule in clean public prose', () => {
+  test('factory.md carries portable clear-writing and deterministic-checks rule in clean public prose', () => {
     const factory = read('capy/skill/gstack/factory.md');
-    expect(factory).toContain('22. **Clear writing, fewer moving parts.**');
+    expect(factory).toContain('**Clear writing, fewer moving parts.**');
     expect(factory).toContain('3-5 sentence plain-prose thesis');
     expect(factory).toContain('deterministic code checks');
     expect(factory).toContain('[ETHOS.md: 10. Clear Thinking, Fewer Moving Parts]');
