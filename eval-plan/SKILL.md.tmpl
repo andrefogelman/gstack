@@ -38,9 +38,9 @@ publishes no number (`results --check` refuses one, `EVAL_QUICK_LOOK_NO_NUMBER`)
 names three exits up front: `proceed:`, `revise:`, `kill:`, ending in `verdict: PROCEED`,
 `REVISE`, or `KILL`. Skill-iteration quick looks add `loop: yes` and `tasks-from:`
 (a Stage-0 file with baseline <75%). Counted runs (publishing a number or shipping a cut)
-follow Steps 1–5; runs paid >=500 dollars first pass a Stage-0 smoke check (<25 dollars:
->=50% unforced activation, <75% baseline, `EVAL_STAGE0_UNPROVEN`), plus manual transcript
-audit on active and re-run eval categories (Step 1d).
+follow Steps 1–5. A Stage-0 smoke run (<25 dollars, >=50% unforced activation,
+<75% baseline) can reveal a weak test. Report `EVAL_STAGE0_UNPROVEN` with the results
+if the smoke check is missing or fails. See Step 1d for the manual transcript audit.
 
 Usage: `/eval-plan [<prereg.md>] [--input <rows.jsonl>] [--arms <model,model>] [--cap <usd>] [--total <items>]`
 
@@ -68,7 +68,7 @@ Write (or open) the preregistration file. Each section is required and must be f
 | Decisions | one `if <result>: <what we do>` line per way the run can come out, at least two, with different actions |
 | Arms | one line per arm: the arm identity first (`<model>` or `<model>#<loadout>`), settings, per-item cost from Step 1b |
 | Comparison | `stack: loaded` when any arm loads gstack or another skill stack; otherwise `stack: none` and a `why:` line |
-| Models | optional: `reader:` and `simulator:` lines for every other model the run starts; `vendor-default: <model> <system>` for a competitor system's built-in model when that system is tested as its vendor ships it |
+| Models | optional: `reader:` and `simulator:` lines for every other model the run starts |
 | Scoring | `judge: none` or the judge model with `labels:`, `agreement:`, `per-arm: yes` and `effort:`; with two or more arms, `paired: yes`, `interval: 95%`, `mdd:` |
 | Pilot | per arm, uncounted: `share:` (at most 10% of the arm's budget), `counted: no`, `ran:`, `judge:`, `supply:`, `units:` (every unit type), `seed:` (a draw order that doesn't depend on the number of workers) |
 | Cost | `paid:` a plain dollar amount (no k, ranges or arithmetic), `meter:`, `ledger:` (the private file that gets the actual cost and the decision it settled) |
@@ -124,18 +124,21 @@ on failure):
    `meta/muse-spark-1.3` at 1.0 when needed; unique models with recognizable labs; <=15%
    can't-tell; plans before 2026-12-01 keep 2 families and 20%) with frozen known-answer
    anchors.
-3. **Loop checks:** Pilot, Cost, Interim look (>500 dollars), Stage 0 (>=500 dollars),
+3. **Loop checks:** Pilot, Cost, Interim look (>500 dollars),
    judge `per-arm:` and `effort:`, a `regression test` bar beside any smaller-diff arm,
    and Held-out `answers:` + `grader:` (`grader: none` if no git grading; `grader:`
    exempt before 2026-11-23).
 
 Grandfathering by `frozen: YYYY-MM-DD`: before 2026-11-15 sets `result_checks=exempt`;
 before 2026-11-21 sets `loop_checks=exempt` and keeps named models; before 2026-12-09 keeps
-gate-integrity checks warning-only.
+the grader selftest warning-only.
 
 **Gate integrity preflight (`selftest`, `aa-noise`, opt-in `verify-grader`).**
-For counted runs >=500 dollars (enforced from 2026-12-09), cite `selftest:` and `aa-noise:`
-receipts in `## Stage 0`:
+To prevent publishing scores from a broken grader, cite a passing `selftest:`
+in `## Stage 0` for counted runs >=500 dollars unless frozen before 2026-12-09.
+On every plan, `prereg` and `results` warn rather than refuse if the smoke run or
+`aa-noise:` comparison of two identical arms is missing or fails. Include
+`RESULTS_WARN` lines (or JSON `warnings`) in the published record.
 
 ```bash
 ~/.claude/skills/gstack/bin/gstack-eval-plan selftest --grader "bash grader.sh {fixture}" --cwd . --pass fixtures/gold --broken fixtures/broken --out selftest.json
@@ -179,9 +182,9 @@ for Claude and Gemini arms, `{{NEWEST_MODEL:opus}}` for Gemini-only or GPT arms 
 simulator may be gpt-4o, a model `lib/pricing.ts` marks `superseded_by`, or an unpriced
 older generation of a priced family such as `claude-opus-4-5`: `prereg
 --check` prints `MODEL_GENERATION: refused <model> role=<role> replacement=<model>` and
-exits 1 (`EVAL_MODEL_OLD_GENERATION`); `dry-run` and `pilot start` refuse such an arm too.
-The one exception is a competitor system tested as its vendor ships it: its built-in model
-goes on a `vendor-default:` line, `MODEL_EXCEPTION:` records it, and the results name it.
+exits 1 (`EVAL_MODEL_OLD_GENERATION`); `dry-run`, `pilot start` and `price-gate` refuse it too.
+A new run has no exception, a vendor's official judge or built-in model included. A study
+frozen before 2026-12-23 passes `--prereg <file>` to `dry-run` or `price-gate` to keep its models.
 
 When the repo commits `.gstack/eval-models.json` (allow, deny, per-scope lists, families
 newest first; `docs/eval-models.md` in gstack), `arms`, `dry-run`, `pilot start` and

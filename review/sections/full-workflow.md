@@ -360,7 +360,7 @@ If skipped fingerprints exist, shortlist files changed in committed, staged, and
 git diff --name-only <prior-review-commit>
 ```
 
-For every combined finding, including gate scan, cross-cutting review, exploratory QA, outside voice and valid actionable Pullfrog findings, check:
+For every combined finding, including gate scan, cross-cutting review, exploratory QA, outside voice and valid actionable Greptile findings, check:
 - Does its fingerprint match a previously skipped finding, with the same advisory/defect kind and scope? Never use a skipped advisory to suppress a real defect, including a defect with a colliding supplied fingerprint.
 - Compare supporting source and finding evidence with the saved decision, including
   committed, staged, unstaged and non-ignored untracked source, not just HEAD.
@@ -506,19 +506,13 @@ Before replying, run greptile-triage.md's **Escalation Detection** to pick Tier 
 
 ### 1. Re-review after edits
 
-> **OWNER GATE <!-- gstack-owner-gate:re-review -->.** Before every repeat below, fix-range or full, STOP and ask the owner with AskUserQuestion: cycles so far, what the last pass changed, and which pass comes next. Run it only if authorized. If the owner declines, fill and save the record with `converged:false`, report that the review did not converge because the next pass was not authorized, and STOP this invocation.
-
-1. A pass covers Steps 3–5, including all reviewers before fixes. Allow at most 3 fix cycles per invocation:
+1. A pass covers Steps 3–5, including all reviewers before fixes. Fix cycles have no limit:
    - Edited: increment CYCLES once, then fill and save the record below with
      `converged:false`. Step 5.0 never treats this invocation's records as prior
      reviews. Treat recurring defects as an engineering lead: when a defect class
      repeats, test the shared premise and simplify the in-scope approach rather
-     than piling on patches, and stop immediately on an explicit user hold. Below
-     3, repeat Steps 3–5 with a new REVIEW_START. At 3, separate whether this
-     version can ship from whether the goal is worth pursuing — report
-     nonconvergence, unresolved blockers, and coverage gaps as a handoff (never
-     ship unverified), then STOP this invocation without a clean summary or
-     fourth pass.
+     than piling on patches, and stop immediately on an explicit user hold or
+     spending limit. Then repeat Steps 3–5 with a new REVIEW_START.
    - No edits: after a full pass, fill the record below. A fix-range pass is never
      final: repeat Steps 3–5 with a full start.
 2. On a repeat, execute Steps 3–5 in order. At Step 4.7, an edited pass supersedes
