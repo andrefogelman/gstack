@@ -218,9 +218,11 @@ stratified seeded/unseeded duration packing) to saturate all 4 vCPUs while
 staying inside the 20-job public concurrency cap at zero per-PR runner spend.
 When burst PR concurrency saturated that 20-job GitHub cap, only the heavy Linux
 `free-suite` shards returned to `ubicloud-standard-8` at 10 shards and k = 4
-for trusted same-repository pull requests and `main` pushes; lightweight jobs
+for trusted same-repository pull requests and `main` pushes. The lightweight jobs
 (`reuse`, `docs-scope`, `docs-lane`, `free-plan`, `typecheck`, `quick-bun-default`,
-`free-tests`) stay on `ubuntu-24.04`, and `free-plan` resolves the runner
+`free-tests`) and the other Ubuntu checks on a pull request followed onto small
+Ubicloud runners under the same condition (`test/pr-check-runners.test.ts`), so
+they no longer wait for GitHub's shared machines. `free-plan` resolves the runner
 before `actions/checkout` (backed by a matching guard in `free-suite`'s
 `runs-on` expression) to force unmodified untrusted or fork pull requests
 (where `head.repo.full_name != github.repository`, empty/deleted fork, or
@@ -370,7 +372,10 @@ collector records; the report rejects reused outcomes outside the fast PR profil
 `EVALS_FRESH=1`, periodic, marathon and release validation bypass both lookup and publishing.
 
 **Free test timing and isolation.** `test:quick` is an explicitly partial measured
-subset for edit feedback. `test` remains complete local acceptance with its
+subset for edit feedback. `test:before-push` runs that subset, then the free test
+files the branch changed and the ones that name a changed file, shortest first,
+until its 10 minutes are used; it lists what it left to CI, and nothing reads its
+result. `test` remains complete local acceptance with its
 bounded worker pool. The CI planner inventories every free file and packs them
 using `scripts/free-test-durations.json`; each machine runs its assigned shard
 serially. Plans and receipts bind the source revision, complete inventory and
