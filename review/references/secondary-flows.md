@@ -4,7 +4,7 @@ Lazy index for optional `/review` workflows. Read a file ONLY when its trigger a
 
 | Trigger | File to read |
 |---|---|
-| PR has existing review-bot comments (e.g. Greptile) | `review/greptile-triage.md` |
+| PR has existing review-bot comments (e.g. Pullfrog) | `review/greptile-triage.md` |
 | `TODOS.md` formatting when adding or updating TODOs | `review/TODOS-format.md` |
 | Gate relaxation scan details (thresholds, skips, retries) | `review/gate-integrity.md` |
 | Plan / PR scope drift & plan-completion audit | `review/sections/plan-completion.md` |
