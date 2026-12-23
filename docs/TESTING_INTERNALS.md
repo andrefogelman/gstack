@@ -1225,7 +1225,7 @@ Stryker has to edit files in place, because its sandbox copy fails on this repo'
 ```bash
 git worktree add /tmp/mut origin/main && cd /tmp/mut && bun install
 npm install --prefix /tmp/stryker --no-save --ignore-scripts @stryker-mutator/core@10.1.1 @hughescr/stryker-bun-runner@1.6.0
-bun --no-env-file --config=/dev/null scripts/mutation-report.ts --throwaway-checkout --files 1 \
+bun --no-env-file --config=/dev/null --tsconfig-override=/dev/null scripts/mutation-report.ts --throwaway-checkout --files 1 \
   --stryker-dir /tmp/stryker --out-dir /tmp/mutation-out
 ```
 
@@ -1637,7 +1637,7 @@ from this file-level ledger.
 The aggregate job of `free-tests.yml` downloads every `flake-ledger-*` artifact
 of the run and appends `bun run scripts/test-health-report.ts flake-summary <dir>`
 to its job summary. The Windows lane uploads `flake-ledger-windows-<shard>`,
-and the quick tier on the install-default Bun (`quick-bun-default`) uploads
+and the quick tier (`quick-bun-default`) uploads
 `flake-ledger-quick`.
 
 Free-suite flake rules:
@@ -1805,7 +1805,7 @@ those cleanups before raising it.
 Every `--ci-run` result, at any k, records per-file test and `expect()` counts
 in `outcome.counts` (`tests`, `pass`, `fail`, `skip`, `todo`, `expects` per
 file, plus shard totals). They come from bun's JUnit reporter, which the runner
-writes into the shard sandbox; on the pinned Bun 1.4.2 it attributes both counts
+writes into the shard sandbox; on the pinned Bun 1.4.4 it attributes both counts
 per file inside a multi-file child and leaves the console stream unchanged.
 `complete: false` (with a `problem`) means the report was missing or did not add
 up to bun's own test count. Counts are evidence for comparing k values; they
@@ -2133,16 +2133,18 @@ to meet a newer rule.
 
 ## Eval-loop checks
 
-The owner's eval-loop rules (2026-11-19) are refusals in `prereg --check` for
-every preregistration frozen on or after 2026-11-21, on top of the result
-checks. Logic in `checkLoop` and `checkQuickLook` (`lib/eval-plan-checks.ts`):
+Private experiments need no plan, pilot, halfway look or further approval within
+budget. Use the intended settings, identical cases, blind grading and a few test calls.
+
+To avoid publishing misleading results, `prereg --check` checks the declared
+comparison (`lib/eval-plan-checks.ts`). Pilots and early stopping are optional:
 
 | Check | Refusal |
 |---|---|
-| `## Pilot`, uncounted, per arm: `share:` at most 10% of that arm's budget, `counted: no`, `ran:` (the part under test ran, on that arm's own outputs), `judge:` (the judge passes its label check on that arm's pilot outputs, with a model judge), `supply:` (the units can be supplied at the planned rate), `units:` (every unit type, each drawn at least once) and `seed:` (a fixed draw order that doesn't depend on the number of workers) | `PREREG_INCOMPLETE` |
+| To keep trial answers out of the score, an optional `## Pilot` declares `counted: no` | `PREREG_INCOMPLETE` |
 | `## Scoring` with a model judge: `per-arm: yes` and `effort:`, the reasoning effort set in the judge's start | `PREREG_INCOMPLETE` |
 | `## Cost`: `paid:` (a plain dollar amount such as `$1,200`; `2k`, ranges, units and arithmetic are refused), `meter:` and `ledger:`, the private file that gets the actual cost and the decision it settled | `PREREG_INCOMPLETE` |
-| `## Interim look` when `paid:` is above $500: `at: 50%`, `looks: 1`, `bounds:` O'Brien-Fleming, `futility:` | `PREREG_INCOMPLETE` |
+| To avoid false wins from peeking, an optional `## Interim look` declares: `at: 50%`, `looks: 1`, `bounds:` O'Brien-Fleming, `futility:` | `PREREG_INCOMPLETE` |
 | An arm or bar asking for a smaller change or less code has a `regression test` bar beside it | `PREREG_INCOMPLETE` |
 | `## Held-out exposure` has an `answers:` line: how each task machine was checked for answers the agent could read there | `PREREG_INCOMPLETE` |
 | `## Held-out exposure` has a `grader:` line: how a grader that runs git in the agent's repo treats that repo as hostile, or `none` when no grader runs git there (a plan frozen before 2026-11-23 keeps its rules) | `PREREG_INCOMPLETE` |
@@ -2161,8 +2163,7 @@ A pilot that drew one unit type planned a 77% yield and got 9%, and a restart at
 new concurrency redrew its items. A "smaller change" instruction cut code to 0.44x
 and wrote fewer tests (28 of 100 sessions against 79). A reader subagent that
 inherited its parent's highest effort cost about four times the default. Three
-unplanned looks raise a 5% false-positive rate to about 11%, so a counted run big
-enough to matter takes one planned look. One look at half the units under
+unplanned looks raise a 5% false-positive rate to about 11%, so never add a look mid-run. One look at half the units under
 O'Brien-Fleming bounds stops for effect at |z| 2.80 or more and passes at the end
 at |z| 1.98 or more.
 

@@ -555,16 +555,6 @@ hash) in `artifacts`.
 **Fix.** Finish the phase. A missing voice is missing coverage; the validator
 never fills it in as N/A.
 
-<a id="artifact-guard-line-missing"></a>
-### `ARTIFACT_GUARD_LINE_MISSING`
-
-**Meaning.** The run says `session_kind: unattended`, but its
-`review-record.md` does not carry the `GUARD_NOT_INSTALLED` line, so the
-record does not state that publication order was unverified.
-
-**Fix.** Start the run through `gstack-skill-start` (it prints the line) and
-keep the line in the review record.
-
 <a id="artifact-not-autoplan-run"></a>
 ### `ARTIFACT_NOT_AUTOPLAN_RUN`
 
@@ -596,36 +586,6 @@ revision at the same revision, or holds a journal the live one no longer begins 
 checkpoint (`gstack-autoplan resume --out <new dir> --from <checkpoint>`) or
 rerun it with gstack-autoplan; never edit `run.json` or `attempts.jsonl` by
 hand.
-
-<a id="guard-not-installed"></a>
-### `autoplan guard: not enforced by this host; publication order is unverified (GUARD_NOT_INSTALLED)`
-
-**Meaning.** The autoplan publication hook only executes inside Claude Code.
-On every other host (Capy, Codex and the other env-var hosts), or when the
-installed `autoplan/SKILL.md` does not declare the hook, it never runs, so
-phase publication order rests on the snapshot hashes recorded per phase
-rather than on the guard.
-
-**Fix.** Nothing on this host. The line is printed once per run and belongs
-in the review record; `gstack-artifact validate` requires it (or
-`GUARD_ENFORCED`) for an unattended run. On Claude Code a *missing* hook file
-still denies every guarded call (a broken install must not pass as an absent one).
-
-<a id="guard-enforced"></a>
-### `autoplan guard: enforced by Claude Code's /autoplan hook ... (GUARD_ENFORCED)`
-
-**Meaning.** `gstack-skill-start` runs inside Claude Code (`CLAUDECODE` is set
-and no other host is active) and the installed `autoplan/SKILL.md` declares
-the publication hook. Claude Code runs that hook whenever `/autoplan` was
-started as a skill (the slash command or the Skill tool), in an unattended
-session too: a phase-entry Read or reviewer dispatch is denied until the
-previous phase's report is published. A session that only reads SKILL.md
-with the Read tool does not register skill hooks.
-
-**Fix.** Nothing to change. Publish each phase report as visible message text
-(not reasoning) in a message whose only tool call is
-`true autoplan-published <phase>`; the denial codes are in
-[autoplan-guard-troubleshooting.md](../../docs/autoplan-guard-troubleshooting.md).
 
 <a id="review-status-mismatch"></a>
 ### `review-log: status mismatch ... (REVIEW_STATUS_MISMATCH)`
@@ -1174,7 +1134,7 @@ removing files under a pattern, pass that run's `--docs-post <audit-id>-post.jso
 ([ship-policy.md](../../docs/ship-policy.md#review-exclude-paths), GST-1429). When the run audited twice (a re-audit after a base merge),
 pass the last audit's pair; its post snapshot must carry the earlier audit (`--carry <earlier -post.json>`, GST-1616), or the
 earlier audit's files stay in the selection and write refuses as before. An earlier audit that stopped before its post snapshot
-is carried with `--carry-stopped <its Prepare snapshot>` instead: at the same HEAD its edits are what changed between the two Prepare snapshots, and across clean first-parent base merges whose branch diff and patch-id are unchanged it records empty prior edits so attempt-2 recovery binds cleanly (#5358), while non-ancestor or rebased heads, extra branch commits, conflicted or edited merges, dirty Prepare working trees, or base changes affecting the branch diff still fail closed. The last audit may have edited nothing: write still binds
+is carried with `--carry-stopped <its Prepare snapshot>` instead: at the same HEAD its edits are what changed between the two Prepare snapshots, and across clean first-parent base merges whose branch diff and patch-id are unchanged it records empty prior edits so the re-audit binds cleanly (#5358), while non-ancestor or rebased heads, extra branch commits, conflicted or edited merges, dirty Prepare working trees, or base changes affecting the branch diff still fail closed. The last audit may have edited nothing: write still binds
 through the audits it carries, ignores docs files only the merged base changed, and accepts a base policy that gained a pattern
 in that merge (GST-3260).
 
@@ -2434,6 +2394,20 @@ does not override it.
 
 **Fix.** Regenerate the plan file at HEAD for the exact gate command (the
 repo's own producer), commit it, and rerun `gstack-eval-plan price-gate`.
+
+<a id="plan-disclosures-missing"></a>
+### `PLAN_DISCLOSURES_MISSING`
+
+**Meaning.** The approval step always shows the owner four things, so the plan needs a
+non-empty section for each: `### Alternatives`, `### Trade-offs`, `### What can't be undone`
+and `### What's still uncertain`. The error names the one that is missing, or a harm line
+gstack can't read. Nothing was written.
+
+**Fix.** Write the section in the plan, then run the same command again. "Nothing: <why>" is a
+valid answer for the last two. A harm that stays done if the plan is wrong gets its own line
+under "What can't be undone": `- Harm (<kind>): <what happens>`, where the kind is
+`data lost for good`, `private data exposed`, `access widened` or `outside effect`
+([what reads the plan](../../docs/unattended.md#what-reads-the-plan)).
 
 <a id="plan-sections-invalid"></a>
 ### `PLAN_SECTIONS_INVALID`
@@ -4663,7 +4637,13 @@ in `lib/pr-review-history.ts`), falling back to the branch ledger if history
 fails (or `first (history unavailable: …)` when neither has recorded rounds).
 
 **Fix.** Clear what the reason names, then run `/gstack-ship` again: fix the open
-finding and commit, raise the limit you set, or have the owner lift the hold. Never
+finding and commit, raise the limit you set, or have the owner lift the hold. If it
+says no reason was saved with the stop (`STOP_WITHOUT_REASON`), this branch's record
+kept only that an old pull request was stopped. Once the owner agrees, check out the
+branch and run `gstack-review-continuity lift-stop --by <owner> --reason <why>`. It reads
+the branch's pull requests first and lifts nothing while one of them still holds the stop,
+while they can't be read, while a finding is open, or in a repository inside another one, which shares
+the outer one's record. A stop that has a reason stays. Never
 use a fresh `--run` ID to get past it. An open non-gate blocking finding still needs a ruled note via
 `gstack-approvals rule` to ship (a gate finding carrying a `gate_id` is never
 closed by `rule` and requires `gstack-approvals gate` with the owner's words,
@@ -4854,23 +4834,22 @@ used, but this is a malformed reply, not a blocked audit.
 
 **Fix.** When the line's only fault is its shape (keys, types or the section;
 the line is still one JSON object with the right audit id and a consistent
-status), the command prints `FORMAT_REPAIR:` instead of a retry note. That is
-not an attempt: send `gstack-docs-candidate repair-prompt <output> --audit-id <id>`
+status), the command prints `FORMAT_REPAIR:` instead of a retry note:
+send `gstack-docs-candidate repair-prompt <output> --audit-id <id>`
 to one fresh agent with no tools (never the audit child, which can still edit), save its one-line
 reply and run `result <reply> --audit-id <id> --out-dir <dir> --repair-of <output>`.
 The reply passes only if every value the first line gave correctly is
 unchanged, and each audit gets one repair. Text after a JSON line that carries
-the audit id (`text follows the JSON result line`) gets the same free re-ask for
+the audit id (`text follows the JSON result line`) gets the same re-ask for
 the whole line, but only when every such line is free of content problems (a
-content problem counts as an attempt). A blocked status and its blockers on any
+content problem needs a new audit). A blocked status and its blockers on any
 such line must survive the reply, which may add blockers; nothing else from the
 earlier line is kept or accepted. The same holds when the last line is a JSON
 result that drops an earlier blocked status or blocker for the audit (`the last
 JSON line drops the blocked result an earlier line gave for this audit`): it is
-never accepted, and its re-ask must stay blocked. Otherwise run Step 14.5's one
-remaining re-audit with the printed `RETRY_NOTE:` text appended to its prompt,
-word for word; it quotes the exact keys. With no attempt left, Step 14.5 stops
-and reports this code and the keys it names
+never accepted, and its re-ask must stay blocked. Otherwise audit again
+with the printed `RETRY_NOTE:` text appended to its prompt,
+word for word; it quotes the exact keys
 ([ship/sections/documentation.md](../../ship/sections/documentation.md)).
 
 <a id="docs-run-folder-missing"></a>
@@ -4880,12 +4859,10 @@ and reports this code and the keys it names
 snapshot, was given an `--out` path whose folder does not exist yet,
 usually because the /ship run folder (the invocation record's directory) was not
 created before the docs audit. It refused before reading the repository or
-writing anything, and no audit child was launched, so it spends none of the
-step's two attempts (GSKI-1 #13; before, it died with a raw `ENOENT` that lanes
-counted as a failed launch).
+writing anything, and no audit child was launched (GSKI-1 #13).
 
 **Fix.** Create the run folder, or correct the path, and rerun the same
-snapshot. Keep the attempt count where it was
+snapshot
 ([ship/sections/documentation.md](../../ship/sections/documentation.md)).
 
 ## Eval plans, lane ownership, evidence verification, the owner brief
@@ -4913,16 +4890,14 @@ frozen before 2026-11-22) and `agreement:` of
 0.6 or more, and with two or more arms `paired: yes`, `interval: 95%` and
 `mdd:`. A `frozen:` date before 2026-11-15 exempts both
 ([docs/TESTING_INTERNALS.md](../../docs/TESTING_INTERNALS.md#result-checks)). The
-eval-loop checks add `## Pilot`, `## Cost`, `## Interim look` (a counted run
-above $500), the judge's `per-arm:` and `effort:` lines, a regression-test bar
+eval-loop checks add `## Cost`, the judge's `per-arm:` and `effort:` lines, a regression-test bar
 for a "smaller change" arm and an `answers:` line under held-out exposure; a
 `frozen:` date before 2026-11-21 exempts them, and a `kind: quick look` plan
 is checked for its three lines and a cap of $100 or less instead
 ([docs/TESTING_INTERNALS.md](../../docs/TESTING_INTERNALS.md#eval-loop-checks)).
 
-**Fix.** Fill the named sections before any priced call. A plan that cannot
-name its stop rule or its held-out exposure is not preregistered; the pilot
-refuses to start without a passing check.
+**Fix.** To avoid publishing scores chosen after the fact, fill the named
+sections before collecting the results. Private experiments do not need a plan.
 
 <a id="prereg-no-gstack-arm"></a>
 ### `PREREG_NO_GSTACK_ARM`
@@ -5136,8 +5111,8 @@ with `kind: quick look`). A quick look costs at most $100, takes a day and only
 opens or closes a question, so it publishes no number.
 
 **Fix.** Record the quick look's answer as an opened or closed question. To
-publish a number, write a counted-run preregistration (`prereg --init`), pilot
-each arm and run it. The rule is in
+publish a number, write a counted-run preregistration (`prereg --init`), try
+a few development cases and run the comparison. The rule is in
 [docs/TESTING_INTERNALS.md](../../docs/TESTING_INTERNALS.md#eval-loop-checks).
 
 <a id="eval-arm-duplicate"></a>
@@ -5656,7 +5631,7 @@ These codes come from `scripts/ubicloud/ubi-runner.sh` (GST-1220). `RECOVERED`, 
 <a id="prior-art-check-failed"></a>
 ### `PRIOR_ART_CHECK_FAILED`
 
-**Meaning.** A Deep-tier `/autoplan` run (`next` or `revise`) detected invalid Phase 0.25 prior-art verification or Q4 attribution rows inside `## Prior art & build-vs-reuse` (for example a search snippet or failed fetch claimed `verified_live`, an unmerged/draft PR cited as a spec, a wrong-branch or missing `default_branch` license check, an invalid Q4 `Origin`, missing `Unchanged (justified)`, or headline/table count mismatch). **Fix.** Update the flagged rows inside `## Prior art & build-vs-reuse` (placed inside `## Implementation plan`), run `gstack-autoplan prior-art check --plan <file>` until `status=ok`, and rerun `gstack-autoplan next` or `revise`.
+**Meaning.** `gstack-autoplan next` or `revise` refused a plan that needs deep research, before writing anything, because of invalid rows inside `## Prior art & build-vs-reuse` (for example a search snippet or failed fetch claimed `verified_live`, an unmerged/draft PR cited as a spec, a wrong-branch or missing `default_branch` license check, an invalid `Origin`, missing `Unchanged (justified)`, or headline/table count mismatch). **Fix.** Update the flagged rows inside `## Prior art & build-vs-reuse` (placed inside `## Implementation plan`), run `gstack-autoplan prior-art check --plan <file>` until `status=ok`, and rerun `gstack-autoplan next` or `revise`.
 
 <a id="autoplan-internal"></a>
 ### `AUTOPLAN_INTERNAL`

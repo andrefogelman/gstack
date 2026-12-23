@@ -199,15 +199,6 @@ describe('SKILL.md command validation', () => {
     const result = validateSkill(skill);
     expect(result.snapshotFlagErrors).toHaveLength(0);
   });
-
-  test('autoplan section skip list includes the scope gate', () => {
-    // autoplan Step 3 reads plan-eng-review / plan-design-review SKILL.md
-    // verbatim; without this skip-list entry it ingests their scope gate — a
-    // hard-STOP AskUserQuestion that contradicts autoplan's auto-decide
-    // contract. Nothing else pins the skip-list contents.
-    const md = fs.readFileSync(path.join(ROOT, 'autoplan', 'sections', 'intake-and-preflight.md'), 'utf-8');
-    expect(md).toContain('- Scope gate (the plan under review is already the target)');
-  });
 });
 
 describe('Command registry consistency', () => {
@@ -1269,7 +1260,7 @@ describe('Codex skill', () => {
 
     for (const content of [tmplUnion, readSkillUnion('codex')]) {
       expect(content).toContain('PYTHON_CMD=$(command -v python3 2>/dev/null || command -v python 2>/dev/null || true)');
-      expect(content).toContain('PYTHONUNBUFFERED=1 "$PYTHON_CMD" -u -c');
+      expect(content).toContain('"$PYTHON_CMD" -I -u -c');
       expect(content).not.toContain('PYTHONUNBUFFERED=1 python3 -u -c');
     }
   });

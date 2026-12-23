@@ -38,7 +38,7 @@ categories that fired plus a sha256 of the body. Substitute the printed name for
 ```bash
 REDACT_FILE="$(git rev-parse --show-toplevel 2>/dev/null || pwd)/.gstack/tmp/<redact-file-name>"
 [ -s "$REDACT_FILE" ] || { echo "No audit record: $REDACT_FILE is missing or empty; write the draft into it first." >&2; exit 1; }
-bun --no-env-file --config=/dev/null ~/.claude/skills/gstack/lib/redact-audit-log.ts \
+bun --no-env-file --config=/dev/null --tsconfig-override=/dev/null ~/.claude/skills/gstack/lib/redact-audit-log.ts \
   "{\"repo_visibility\":\"$REDACT_VIS\",\"outcome\":\"<clean|flagged>\",\"categories_flagged\":[<...>],\"spec_archive_path\":\"\"}" \
   "$REDACT_FILE"
 ```
@@ -79,17 +79,11 @@ Missing/broken CLI, authentication failure, timeout, refusal, nonzero exit, inva
 
 - **Score ≥7:** the spec passes. Print: "Quality gate: {score}/10 ✓". Continue
   to Phase 5.
-- **Score <7, iteration 1:** print "Quality gate: {score}/10. {{OUTSIDE_LABEL}} flagged:
-  {ambiguities}." Surface ambiguities back to the user inline: "Want to address
-  these and re-score?" If yes, edit the draft, then re-dispatch. If no, treat
-  as iteration 2 below.
-- **Score <7, iteration 2:** print "Quality gate: {score}/10 (after one
-  revision). {{OUTSIDE_LABEL}} still flags: {ambiguities}." AskUserQuestion:
-  - A) Ship anyway (file at this quality)
-  - B) Save draft locally and stop (no issue filed)
-  - C) One more revision attempt
-
-Max 3 dispatches total. If still <7 after iter 3, AskUserQuestion same options.
+- **Score <7:** print "Quality gate: {score}/10. {{OUTSIDE_LABEL}} flagged:
+  {ambiguities}." AskUserQuestion:
+  - A) Address these and re-score (edit the draft, then re-dispatch; repeat as long as the user picks A)
+  - B) Ship anyway (file at this quality; report the open ambiguities, never a pass)
+  - C) Save draft locally and stop (no issue filed)
 
 ### Phase 5: File the Spec (+ optional --execute)
 
