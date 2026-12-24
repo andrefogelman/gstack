@@ -1367,6 +1367,20 @@ sure nothing uses it.
 when no browser is using it; otherwise it starts fresh and prints how to import.
 `browse profiles` lists them, `browse profiles prune --days 30` removes idle ones.
 
+<a id="browse-profile-not-used"></a>
+### `[browse] This folder already had a browser profile that isn't on gstack's list ...`
+
+**Meaning.** Browse opens only profiles it made here (listed in
+`~/.gstack/browse-profiles.json`). This one isn't listed, so browse renamed it
+and started a new one. Nothing was deleted. You see this when the profile came
+with the folder, after you move or rename a project, and once per project after
+an update if you use `BROWSE_EXTENSIONS_DIR`, whose profiles weren't listed
+before.
+
+**Fix.** If the profile is yours, close the browser, delete the new
+`chromium-profile` and rename the old one back, as the message says. Otherwise
+delete the renamed folder.
+
 <a id="browse-blocked-address"></a>
 ### `Blocked: <host> is a cloud metadata or link-local address` / `... resolves to a cloud metadata or link-local address`
 
@@ -1853,8 +1867,8 @@ runs `gstack-gate-diff` or `gstack-diff-scope`.
 
 **Meaning.** On Codex, Factory, OpenCode, Cursor, Copilot and Kiro every bash
 block finds gstack on its own: an exported `GSTACK_ROOT` (with `bin/` and
-`lib/`), then a repo-local install, then the host's global install
-(`$CODEX_HOME/skills/gstack` on Codex). None existed. A skill installed for one
+`lib/`), then the host's global install (`$CODEX_HOME/skills/gstack` on Codex),
+then, only without one, a repo-local install. None existed. A skill installed for one
 folder (Hermes, or the Codex install `./setup` writes) is the exception for its
 first block: that block runs the folder's own `bin/gstack-skill-start` and
 ignores an exported `GSTACK_ROOT`. When the folder is missing, the block prints
@@ -3282,7 +3296,7 @@ line comment or the end of the line; anything else (`+`, `.replace(...)`, a
 second literal, a block comment) may join it to more text, so it blocks
 (#4909). A bare URL in a `.env` or YAML file ends at the line break. An exempt URL is still reported, as the LOW finding
 `creds.basic_auth_url_reserved_host`, so output that gstack masks finding by
-finding (telemetry error text, published PR text) keeps masking it; LOW
+finding (published PR text) keeps masking it; LOW
 findings never block a push or pregate.
 
 **Fix.** Put fake credentials in fixtures on a reserved host, for example
