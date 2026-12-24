@@ -1687,8 +1687,9 @@ take either side, then regenerate.
 **Meaning.** A registered command exited non-zero in the scratch worktree.
 
 **Fix.** Run it by hand in the repository and read its output; the scratch
-worktree has no `node_modules` of its own, so a command that needs them must
-reference the repository's (gstack's entries do through `bun run`).
+worktree links the repository's git-ignored `node_modules` folders and copies no
+other ignored file, so a command that needs one (a local `.env`, a build output)
+fails there.
 
 <a id="regen-deps-missing"></a>
 ### `REGEN_DEPS_MISSING`
@@ -1697,7 +1698,10 @@ reference the repository's (gstack's entries do through `bun run`).
 committed ones, but `package.json` declares dependencies and the repository has
 no `node_modules`, so the scratch worktree ran the generator without them. The
 difference may come from the missing dependencies rather than stale files, so
-the entry is reported as unverified, not `REGEN_STALE`.
+the entry is reported as unverified, not `REGEN_STALE`. The same code covers a
+command that differs or fails while a nested package it runs in, reads or writes
+declares dependencies that are installed neither beside it nor in a folder above
+it. The line names the missing folder, such as `apps/web/node_modules`.
 
 **Fix.** Run the printed install command (`bun install`, or the one matching the
 repository's lockfile), then rerun `gstack-regen check` or the pre-gate.
@@ -1743,10 +1747,13 @@ repository's `.gstack/ship-policy.json` before landing such a key.
 ### `PREGATE_SECRETS`
 
 **Meaning.** `gstack-redact` found a HIGH finding, or a MEDIUM finding in the
-`secret` category, in the lines this branch adds.
+`secret` category, in the lines this branch adds, or in a commit that isn't on
+origin yet. The row names the commit and the file; a commit is named even when
+a later one deleted the key, because the push publishes both.
 
-**Fix.** Rotate the credential, remove it from the added lines (history
-included), rerun. Not downgradable. A benign finding (a dummy token, a run id
+**Fix.** Take the credential out of every commit the row names: the row gives
+the git command. A new commit that deletes it is not enough. Rotate it if any
+of those commits was ever pushed. Then rerun. Not downgradable. A benign finding (a dummy token, a run id
 read as a phone number, a vendor's public key) is named in the policy's
 `allowlist` by finding id or non-secret category with a path glob or an
 anchored pattern and a reason ([docs/pregate.md](../../docs/pregate.md#allowlist));
