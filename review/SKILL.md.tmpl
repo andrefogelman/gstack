@@ -64,6 +64,8 @@ A review-only request: run item 1 `--read-only`, skip to Step 5.8, edit nothing.
 3. If an edit breaks a passing check, revert it.
 4. An unjustified loosened check gets its own question (`<gstack-qid:review-gate-disposition>`, never auto-decided): A) restore it, B) keep it for the reason you drafted, C) keep it for another reason, D) leave it open. Record `restored`, `kept` with the `reason`, or `open`. With nobody to ask, it is `open`.
 5. **After any edit, log this pass (Step 5.8), then restart at Step 1 with a new token.** Only a pass that changed nothing can be recorded clean.
+
+> **OWNER GATE <!-- gstack-owner-gate:re-review -->.** Before every restart at Step 1 after an edit, STOP and ask the owner with AskUserQuestion: cycles so far, what the last pass changed, and which pass comes next. Run it only if authorized. If the owner declines, fill and save the record with `converged:false`, report that the review did not converge because the next pass was not authorized, and STOP this invocation.
 ## Step 5.8: Record and report
 `gstack-review-log '{"skill":"review","status":"<clean|issues_found>","issues_found":<N>,"critical":<N>,"informational":<N>,"findings":[{"fingerprint":"path:line:category","severity":"<CRITICAL|INFORMATIONAL>","action":"<fixed|skipped|open>"}],"specialists":<{} or Step 4.6>,"completed":<B>,"converged":<B>}' --finish <token>`
 - List every finding; never leave out or mark down an open one. Gate findings add `gate` (its tag), `gate_id` and, when kept, `reason`.
