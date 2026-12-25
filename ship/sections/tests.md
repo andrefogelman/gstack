@@ -104,7 +104,7 @@ quick tests, each test file the branch changed, then tests that name a changed f
 `bun run test:before-push`). Stop adding tests at about 10 minutes, shortest first; CI runs the rest (run the full
 suite too when the diff touches merge-check code: `lib/ship-*`, `lib/pregate/*`, the ship and pregate bins,
 `scripts/lib/shard-engine.ts`). In interactive or parent runs, push early so CI runs beside the next steps (unattended runs never push or open a new PR): commit, `gstack-ship-release push
---branch <branch> --early` (sealed, secrets and guards first; no consent: Step 6.5 asks only for Greptile), open a draft PR
+--branch <branch> --early` (sealed, secrets and guards first; no consent: Step 6.5 asks only for Pullfrog), open a draft PR
 (`gstack-post pr-create --base <base> --draft --title-file <f> --body-file <f>`), then `gstack-ci-carry wait` in
 the background; once it prints `CI_WAIT: green`, rerun `--tests-only` and the mapped lane is carried. **Don't wait for
 CI:** once the pregate and the quick tests above pass, go on to Step 6 while it runs. Landing still needs
